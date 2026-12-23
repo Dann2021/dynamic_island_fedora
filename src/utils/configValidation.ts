@@ -39,7 +39,7 @@ export const DEFAULT_CONFIG: IslandConfig = {
   expandOnHover: true,
   hoverDelayMs: 80,
   autoCollapseSec: 0,
-  idleContent: 'clock',
+  idleContent: 'ambient',
   clockFormat: '24h',
   showSeconds: false,
   compactShowTitle: true,
@@ -149,8 +149,8 @@ export const PRESET_CONFIGS: Record<
       expandOnHover: true,
       hoverDelayMs: 80,
       autoCollapseSec: 0,
-      idleContent: 'clock',
-      hideClockOnBar: true,
+      idleContent: 'ambient',
+      hideClockOnBar: false,
     },
   },
   minimal: {
@@ -205,8 +205,8 @@ export const PRESET_CONFIGS: Record<
       expandOnHover: true,
       hoverDelayMs: 60,
       autoCollapseSec: 0,
-      idleContent: 'clock',
-      hideClockOnBar: true,
+      idleContent: 'ambient',
+      hideClockOnBar: false,
       modules: {
         media: true,
         notifications: true,
@@ -320,9 +320,12 @@ export function sanitizeConfig(raw: Partial<IslandConfig>): IslandConfig {
       ? raw.letterSpacing
       : 'tight';
   const idleContent: IdleContentMode =
-    raw.idleContent === 'dot' || raw.idleContent === 'minimal'
+    raw.idleContent === 'wave' ||
+    raw.idleContent === 'dot' ||
+    raw.idleContent === 'clock' ||
+    raw.idleContent === 'minimal'
       ? raw.idleContent
-      : 'clock';
+      : 'ambient';
   const clockFormat: ClockFormat = raw.clockFormat === '12h' ? '12h' : '24h';
   const mediaIndicator: MediaIndicatorMode =
     raw.mediaIndicator === 'art-only' || raw.mediaIndicator === 'minimal'

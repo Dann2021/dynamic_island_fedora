@@ -212,19 +212,19 @@ export function DesktopPreview({ config, onChangeWallpaper }: DesktopPreviewProp
 
           {/* GNOME Top Bar */}
           <div className="relative z-20 flex h-8 items-center justify-between px-4 text-[11px] font-medium text-[#F5F5F7]/90">
-            {/* Left: Activities pill indicators */}
-            <div className="flex items-center gap-1.5" aria-hidden="true">
-              <span className="h-1.5 w-4 rounded-full bg-white/90" />
-              <span className="h-1.5 w-1.5 rounded-full bg-white/40" />
-              <span className="h-1.5 w-1.5 rounded-full bg-white/40" />
+            {/* Left: Activities pill indicators + optional GNOME clock */}
+            <div className="flex items-center gap-3" aria-hidden="true">
+              <div className="flex items-center gap-1.5">
+                <span className="h-1.5 w-4 rounded-full bg-white/90" />
+                <span className="h-1.5 w-1.5 rounded-full bg-white/40" />
+                <span className="h-1.5 w-1.5 rounded-full bg-white/40" />
+              </div>
+              {!config.hideClockOnBar && (
+                <span className="text-[11px] font-medium text-white/80 tabular-nums">
+                  {clockText}
+                </span>
+              )}
             </div>
-
-            {/* Center: Optional default clock if user didn't hide it */}
-            {!config.hideClockOnBar && !expanded && (
-              <span className="hidden lg:inline text-[11px] font-medium text-white/65 tabular-nums -translate-x-28">
-                {clockText}
-              </span>
-            )}
 
             {/* Right: System tray */}
             <div className="flex items-center gap-3 text-white/85">

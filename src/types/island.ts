@@ -22,7 +22,7 @@ export type FontWeightId = 'regular' | 'medium' | 'semibold';
 
 export type LetterSpacingId = 'tight' | 'normal' | 'relaxed';
 
-export type IdleContentMode = 'clock' | 'dot' | 'minimal';
+export type IdleContentMode = 'ambient' | 'wave' | 'dot' | 'clock' | 'minimal';
 
 export type ClockFormat = '24h' | '12h';
 

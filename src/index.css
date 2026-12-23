@@ -55,17 +55,82 @@
   35% { transform: scaleY(0.3); }
 }
 
+@keyframes wave-center-1 {
+  0%, 100% { transform: scaleY(0.28); }
+  50% { transform: scaleY(0.86); }
+}
+
+@keyframes wave-center-2 {
+  0%, 100% { transform: scaleY(0.68); }
+  45% { transform: scaleY(0.24); }
+}
+
+@keyframes wave-center-3 {
+  0%, 100% { transform: scaleY(0.38); }
+  55% { transform: scaleY(1); }
+}
+
+@keyframes wave-center-4 {
+  0%, 100% { transform: scaleY(0.82); }
+  40% { transform: scaleY(0.26); }
+}
+
+@keyframes wave-center-5 {
+  0%, 100% { transform: scaleY(0.46); }
+  62% { transform: scaleY(0.92); }
+}
+
+@keyframes wave-center-6 {
+  0%, 100% { transform: scaleY(0.26); }
+  48% { transform: scaleY(0.72); }
+}
+
+@keyframes ambient-breathe {
+  0%, 100% { transform: scale(0.92); opacity: 0.72; }
+  50% { transform: scale(1.08); opacity: 1; }
+}
+
+@keyframes ambient-halo {
+  0%, 100% { transform: scale(0.88); opacity: 0.3; }
+  50% { transform: scale(1.32); opacity: 0.7; }
+}
+
+@keyframes idle-bar-pulse {
+  0%, 100% { transform: scaleY(0.3); opacity: 0.45; }
+  50% { transform: scaleY(0.95); opacity: 0.95; }
+}
+
 .animate-eq-1 { animation: eq-bar-1 0.9s ease-in-out infinite; transform-origin: bottom; }
 .animate-eq-2 { animation: eq-bar-2 0.72s ease-in-out infinite; transform-origin: bottom; }
 .animate-eq-3 { animation: eq-bar-3 1.05s ease-in-out infinite; transform-origin: bottom; }
 .animate-eq-4 { animation: eq-bar-4 0.8s ease-in-out infinite; transform-origin: bottom; }
 
+.animate-wave-1 { animation: wave-center-1 0.92s ease-in-out infinite; transform-origin: center; }
+.animate-wave-2 { animation: wave-center-2 0.74s ease-in-out infinite; transform-origin: center; }
+.animate-wave-3 { animation: wave-center-3 1.06s ease-in-out infinite; transform-origin: center; }
+.animate-wave-4 { animation: wave-center-4 0.82s ease-in-out infinite; transform-origin: center; }
+.animate-wave-5 { animation: wave-center-5 0.98s ease-in-out infinite; transform-origin: center; }
+.animate-wave-6 { animation: wave-center-6 0.86s ease-in-out infinite; transform-origin: center; }
+
+.animate-ambient-breathe { animation: ambient-breathe 3.4s ease-in-out infinite; }
+.animate-ambient-halo { animation: ambient-halo 3.4s ease-in-out infinite; }
+.animate-idle-bar-1 { animation: idle-bar-pulse 2.4s ease-in-out infinite 0s; transform-origin: center; }
+.animate-idle-bar-2 { animation: idle-bar-pulse 2.4s ease-in-out infinite 0.28s; transform-origin: center; }
+.animate-idle-bar-3 { animation: idle-bar-pulse 2.4s ease-in-out infinite 0.56s; transform-origin: center; }
+.animate-idle-bar-4 { animation: idle-bar-pulse 2.4s ease-in-out infinite 0.84s; transform-origin: center; }
+.animate-idle-bar-5 { animation: idle-bar-pulse 2.4s ease-in-out infinite 1.12s; transform-origin: center; }
+.animate-idle-bar-6 { animation: idle-bar-pulse 2.4s ease-in-out infinite 1.4s; transform-origin: center; }
+.animate-idle-bar-7 { animation: idle-bar-pulse 2.4s ease-in-out infinite 1.68s; transform-origin: center; }
+
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
   .island-spring { transition-duration: 0.01ms !important; }
-  .animate-eq-1, .animate-eq-2, .animate-eq-3, .animate-eq-4 {
+  .animate-eq-1, .animate-eq-2, .animate-eq-3, .animate-eq-4,
+  .animate-wave-1, .animate-wave-2, .animate-wave-3, .animate-wave-4, .animate-wave-5, .animate-wave-6,
+  .animate-ambient-breathe, .animate-ambient-halo,
+  .animate-idle-bar-1, .animate-idle-bar-2, .animate-idle-bar-3, .animate-idle-bar-4, .animate-idle-bar-5, .animate-idle-bar-6, .animate-idle-bar-7 {
     animation: none;
-    transform: scaleY(0.6);
+    transform: none;
   }
 }
 

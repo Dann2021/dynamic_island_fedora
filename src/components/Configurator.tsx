@@ -215,7 +215,7 @@ export function Configurator({
         <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between pb-10 border-b border-white/[0.07]">
           <div>
             <p className="text-xs font-medium text-[#98989D] mb-2">
-              Réglages Système · Synchronisés en direct avec l’extension v8
+              Réglages Système · Synchronisés en direct avec l’extension v9
             </p>
             <h2 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-[#F5F5F7]">
               Personnalisez chaque détail
@@ -704,19 +704,21 @@ export function Configurator({
                 </div>
 
                 <div className="grid grid-cols-1 gap-6 sm:grid-cols-2">
-                  <div className="space-y-2">
+                  <div className="space-y-2 sm:col-span-2">
                     <p className="text-xs font-medium text-[#E5E5EA]">Contenu au repos</p>
-                    <div className="flex rounded-lg bg-white/[0.06] p-1">
+                    <div className="flex flex-wrap sm:flex-nowrap rounded-lg bg-white/[0.06] p-1 gap-1 sm:gap-0">
                       {([
+                        { id: 'ambient', label: 'Présence' },
+                        { id: 'wave', label: 'Onde' },
+                        { id: 'dot', label: 'Orbe' },
                         { id: 'clock', label: 'Heure' },
-                        { id: 'dot', label: 'Pastille' },
                         { id: 'minimal', label: 'Vide' },
                       ] as Array<{ id: IdleContentMode; label: string }>).map((opt) => (
                         <button
                           key={opt.id}
                           type="button"
                           onClick={() => onChange({ idleContent: opt.id })}
-                          className={`flex-1 rounded-md py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                          className={`flex-1 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
                             config.idleContent === opt.id
                               ? 'bg-[#F5F5F7] text-[#070708]'
                               : 'text-[#A1A1A6] hover:text-white'
@@ -968,7 +970,7 @@ export function Configurator({
                       Modules inclus
                     </h3>
                     <p className="text-xs text-[#98989D] mt-1">
-                      Les 2 modules essentiels (Média et Minuteur) sont compilés dans l’extension GNOME v8.
+                      Les 2 modules essentiels (Média et Minuteur) sont compilés dans l’extension GNOME v9.
                     </p>
                   </div>
                   <span className="text-xs font-medium text-[#98989D] tabular-nums shrink-0">

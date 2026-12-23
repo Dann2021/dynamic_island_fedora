@@ -63,6 +63,7 @@ test('sanitizeConfig allows compactWidth down to 50px, expandedWidth min 360px, 
   assert.equal(result.animationDurationMs, 700);
   assert.equal(result.accentColor, '#0A84FF');
   assert.equal(DEFAULT_CONFIG.hideClockOnBar, false);
+  assert.equal(DEFAULT_CONFIG.idleContent, 'ambient');
 });
 
 test('compactWidth accepts 50 and 80 px cleanly', () => {
@@ -76,20 +77,20 @@ test('notch mode always enforces topOffset = 0 and keeps valid earSize', () => {
   assert.equal(result.earSize, 15);
 });
 
-test('metadata.json is valid JSON v8 containing GNOME Shell 45-50 keys', () => {
+test('metadata.json is valid JSON v9 containing GNOME Shell 45-50 keys', () => {
   const raw = generateMetadataJson({ ...DEFAULT_CONFIG, gnomeVersion: '50' });
   const parsed = JSON.parse(raw);
 
   assert.equal(parsed.uuid, EXTENSION_UUID);
   assert.equal(parsed['settings-schema'], EXTENSION_SCHEMA_ID);
-  assert.equal(parsed.version, 8);
+  assert.equal(parsed.version, 9);
   assert.ok(Array.isArray(parsed['shell-version']));
   assert.ok(parsed['shell-version'].includes('48'));
   assert.ok(parsed['shell-version'].includes('49'));
   assert.ok(parsed['shell-version'].includes('50'));
 });
 
-test('stylesheet.css matches Apple Dynamic Island v8 (squircle 36px, borderless play glyph, no tab header, no box-shadow)', () => {
+test('stylesheet.css matches Apple Dynamic Island v9 (ambient idle, squircle 36px, borderless play glyph, no tab header, no box-shadow)', () => {
   const css = generateStylesheetCss({
     ...DEFAULT_CONFIG,
     mode: 'pill',
@@ -106,6 +107,8 @@ test('stylesheet.css matches Apple Dynamic Island v8 (squircle 36px, borderless 
 
   assert.match(css, /rgba\(11, 11, 13, 0\.88\)/);
   assert.match(css, /border-radius:\s*36px;/);
+  assert.match(css, /\.ilot-idle-lens/);
+  assert.match(css, /\.ilot-idle-wave-box/);
   assert.match(css, /\.ilot-wave-bar-lg/);
   assert.match(css, /\.ilot-play-glyph-btn/);
   assert.match(css, /\.ilot-capsule-narrow/);
@@ -120,7 +123,7 @@ test('stylesheet.css matches Apple Dynamic Island v8 (squircle 36px, borderless 
   assert.doesNotMatch(css, /ilot-header-clock/);
 });
 
-test('extension.js v8 matches Apple Dynamic Island layout, keeps Cairo bar + negative remaining time + GNOME 50 fixes', () => {
+test('extension.js v9 matches Apple Dynamic Island layout, ambient idle lens, harmonic music bars, and GNOME 50 fixes', () => {
   const js50 = generateExtensionJs({
     ...DEFAULT_CONFIG,
     mode: 'notch',
@@ -129,7 +132,7 @@ test('extension.js v8 matches Apple Dynamic Island layout, keeps Cairo bar + neg
     expandedWidth: 440,
     earSize: 14,
     horizontalOffset: 25,
-    idleContent: 'clock',
+    idleContent: 'ambient',
     clockFormat: '24h',
     showSeconds: false,
     hoverDelayMs: 80,
@@ -142,12 +145,16 @@ test('extension.js v8 matches Apple Dynamic Island layout, keeps Cairo bar + neg
     },
   });
 
-  // Pure Apple layout: NO tabs row, NO System monitor, 6-bar waveform, negative remaining time
+  // Pure Apple layout: ambient idle lens + wave, NO tabs row, NO System monitor, harmonic 6-bar waveform
   assert.doesNotMatch(js50, /ilot-tabs-row/);
   assert.doesNotMatch(js50, /_buildSystemView/);
   assert.doesNotMatch(js50, /PROGRESS_TRACK_WIDTH/);
+  assert.match(js50, /const DEFAULT_IDLE_CONTENT = 'ambient'/);
+  assert.match(js50, /_buildIdleLens/);
+  assert.match(js50, /_buildIdleWave/);
+  assert.match(js50, /this\._wavePhase \+= 0\.58/);
   assert.match(js50, /_buildWaveform/);
-  assert.match(js50, /\[6, 13, 20, 11, 16, 7\]/);
+  assert.match(js50, /\[6, 13, 21, 12, 17, 8\]/);
   assert.match(js50, /_formatAppleTime/);
   assert.match(js50, /_remainingLabel/);
   assert.match(js50, /alarm-symbolic/);
@@ -173,9 +180,10 @@ test('extension.js v8 matches Apple Dynamic Island layout, keeps Cairo bar + neg
   assert.match(js47, /vertical:\s*true/);
 });
 
-test('gschema XML, prefs.js, and install script support v8 without System keys', () => {
+test('gschema XML, prefs.js, and install script support v9 without System keys', () => {
   const xml = generateGSchemaXml(DEFAULT_CONFIG);
   assert.match(xml, new RegExp(`id="${EXTENSION_SCHEMA_ID}"`));
+  assert.match(xml, /<default>'ambient'<\/default>/);
   assert.match(xml, /<range min="50" max="280"\/>/);
   assert.match(xml, /<range min="360" max="480"\/>/);
   assert.doesNotMatch(xml, /enable-system/);
@@ -183,10 +191,11 @@ test('gschema XML, prefs.js, and install script support v8 without System keys',
   const prefs = generatePrefsJs();
   assert.match(prefs, /bindSpin\(geometryGroup, 'compact-width', 'Largeur compacte \(px\)', 50, 280, 2\)/);
   assert.match(prefs, /bindSpin\(geometryGroup, 'expanded-width', 'Largeur déployée \(px\)', 360, 480, 4\)/);
+  assert.match(prefs, /Présence vivante/);
   assert.doesNotMatch(prefs, /enable-system/);
 
   const install = generateInstallScript();
-  assert.match(install, /Îlot v8/);
+  assert.match(install, /Îlot v9/);
   assert.match(install, /glib-compile-schemas/);
 });
 

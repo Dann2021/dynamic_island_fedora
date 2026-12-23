@@ -132,7 +132,7 @@ function getDimensions(
     case 'shelf':
       return { width: Math.max(expW, 388), height: 188, radius: 30 };
     default:
-      return { width: Math.min(expW, 376), height: 132, radius: 28 };
+      return { width: Math.min(expW, 384), height: 154, radius: 32 };
   }
 }
 
@@ -315,6 +315,67 @@ export function DynamicIsland(props: DynamicIslandProps) {
           >
             {activeState === 'idle' && (
               <>
+                {config.idleContent === 'ambient' && (
+                  <span className="flex w-full items-center justify-between gap-2">
+                    <span
+                      className={`relative flex items-center justify-center shrink-0 ${
+                        config.compactWidth < 84 ? 'mx-auto' : ''
+                      }`}
+                      aria-hidden="true"
+                    >
+                      <span
+                        className="absolute h-4 w-4 rounded-full blur-[3px] animate-ambient-halo"
+                        style={{ backgroundColor: config.accentColor }}
+                      />
+                      <span className="relative flex h-3.5 w-3.5 items-center justify-center rounded-full bg-[#0E1118] ring-1 ring-white/[0.16]">
+                        <span
+                          className="h-1.5 w-1.5 rounded-full animate-ambient-breathe"
+                          style={{
+                            background: `radial-gradient(circle at 35% 35%, #E8F4FF 0%, ${config.accentColor} 58%, #3B2C85 100%)`,
+                          }}
+                        />
+                      </span>
+                    </span>
+                    {config.compactWidth >= 84 && (
+                      <span className="flex items-center gap-[2.5px] h-3.5 shrink-0" aria-hidden="true">
+                        {[
+                          { h: 'h-1.5', cls: 'animate-idle-bar-1' },
+                          { h: 'h-2.5', cls: 'animate-idle-bar-2' },
+                          { h: 'h-3.5', cls: 'animate-idle-bar-3' },
+                          { h: 'h-2.5', cls: 'animate-idle-bar-4' },
+                          { h: 'h-1.5', cls: 'animate-idle-bar-5' },
+                        ].map((bar, idx) => (
+                          <span
+                            key={idx}
+                            className={`w-[2px] rounded-full ${bar.h} ${bar.cls}`}
+                            style={{ backgroundColor: idx % 2 === 0 ? '#C7C1F8' : config.accentColor }}
+                          />
+                        ))}
+                      </span>
+                    )}
+                  </span>
+                )}
+                {config.idleContent === 'wave' && (
+                  <span className="flex w-full items-center justify-center gap-[3px] h-4" aria-hidden="true">
+                    {[
+                      { h: 'h-1.5', cls: 'animate-idle-bar-1' },
+                      { h: 'h-2.5', cls: 'animate-idle-bar-2' },
+                      { h: 'h-3.5', cls: 'animate-idle-bar-3' },
+                      { h: 'h-4', cls: 'animate-idle-bar-4' },
+                      { h: 'h-3', cls: 'animate-idle-bar-5' },
+                      { h: 'h-2', cls: 'animate-idle-bar-6' },
+                      { h: 'h-1.5', cls: 'animate-idle-bar-7' },
+                    ].map((bar, idx) => (
+                      <span
+                        key={idx}
+                        className={`w-[2px] rounded-full ${bar.h} ${bar.cls}`}
+                        style={{
+                          background: `linear-gradient(180deg, #E2E0FF 0%, ${config.accentColor} 100%)`,
+                        }}
+                      />
+                    ))}
+                  </span>
+                )}
                 {config.idleContent === 'clock' && config.compactWidth >= 68 && (
                   <span
                     className={`w-full text-center text-[#F5F5F7] ${numClass} whitespace-nowrap`}
@@ -328,11 +389,17 @@ export function DynamicIsland(props: DynamicIslandProps) {
                 )}
                 {(config.idleContent === 'dot' || (config.idleContent === 'clock' && config.compactWidth < 68)) && (
                   <span className="flex w-full items-center justify-center gap-2">
-                    <span
-                      className="h-2.5 w-2.5 rounded-full bg-[#141418] ring-1 ring-white/10 flex items-center justify-center shrink-0"
-                      aria-hidden="true"
-                    >
-                      <span className="h-1 w-1 rounded-full" style={{ backgroundColor: config.accentColor }} />
+                    <span className="relative flex items-center justify-center shrink-0" aria-hidden="true">
+                      <span
+                        className="absolute h-4 w-4 rounded-full blur-[3px] animate-ambient-halo"
+                        style={{ backgroundColor: config.accentColor }}
+                      />
+                      <span className="relative h-3 w-3 rounded-full bg-[#141418] ring-1 ring-white/15 flex items-center justify-center">
+                        <span
+                          className="h-1.5 w-1.5 rounded-full animate-ambient-breathe"
+                          style={{ backgroundColor: config.accentColor }}
+                        />
+                      </span>
                     </span>
                   </span>
                 )}
@@ -366,22 +433,22 @@ export function DynamicIsland(props: DynamicIslandProps) {
                   )}
                 </span>
                 {config.mediaIndicator === 'equalizer' && (
-                  <span className="flex items-end gap-[2px] h-3.5 shrink-0" aria-hidden="true">
+                  <span className="flex items-center gap-[2px] h-3.5 shrink-0" aria-hidden="true">
                     <span
-                      className={`w-[2.5px] h-full rounded-full ${isPlaying && config.animateEqualizer ? 'animate-eq-1' : 'h-1'}`}
-                      style={{ backgroundColor: config.accentColor }}
+                      className={`w-[2px] rounded-full ${isPlaying && config.animateEqualizer ? 'h-3.5 animate-wave-1' : 'h-1'}`}
+                      style={{ backgroundColor: '#B4AAFF' }}
                     />
                     <span
-                      className={`w-[2.5px] h-full rounded-full ${isPlaying && config.animateEqualizer ? 'animate-eq-2' : 'h-1.5'}`}
-                      style={{ backgroundColor: config.accentColor }}
+                      className={`w-[2px] rounded-full ${isPlaying && config.animateEqualizer ? 'h-3.5 animate-wave-2' : 'h-1.5'}`}
+                      style={{ backgroundColor: '#B4AAFF' }}
                     />
                     <span
-                      className={`w-[2.5px] h-full rounded-full ${isPlaying && config.animateEqualizer ? 'animate-eq-3' : 'h-1'}`}
-                      style={{ backgroundColor: config.accentColor }}
+                      className={`w-[2px] rounded-full ${isPlaying && config.animateEqualizer ? 'h-3.5 animate-wave-3' : 'h-1'}`}
+                      style={{ backgroundColor: '#B4AAFF' }}
                     />
                     <span
-                      className={`w-[2.5px] h-full rounded-full ${isPlaying && config.animateEqualizer ? 'animate-eq-4' : 'h-2'}`}
-                      style={{ backgroundColor: config.accentColor }}
+                      className={`w-[2px] rounded-full ${isPlaying && config.animateEqualizer ? 'h-3.5 animate-wave-4' : 'h-2'}`}
+                      style={{ backgroundColor: '#B4AAFF' }}
                     />
                   </span>
                 )}
@@ -490,23 +557,48 @@ export function DynamicIsland(props: DynamicIslandProps) {
             )}
 
             {activeState === 'idle' && (
-              <div className="flex flex-1 flex-col justify-center gap-3">
-                <div className="flex items-baseline justify-between">
-                  <div>
-                    <p className="font-display text-2xl font-semibold tracking-tight tabular-nums text-[#F5F5F7]">
-                      {clockText}
+              <div className="flex flex-1 flex-col justify-between gap-3 pt-1">
+                <div className="flex items-center gap-3.5 min-w-0">
+                  <span className="relative flex h-12 w-12 items-center justify-center shrink-0" aria-hidden="true">
+                    <span
+                      className="absolute h-10 w-10 rounded-full blur-[8px] animate-ambient-halo"
+                      style={{ backgroundColor: config.accentColor }}
+                    />
+                    <span className="relative flex h-10 w-10 items-center justify-center rounded-full bg-[#0E1118] ring-1 ring-white/[0.16]">
+                      <span
+                        className="h-4 w-4 rounded-full animate-ambient-breathe"
+                        style={{
+                          background: `radial-gradient(circle at 35% 35%, #EEF6FF 0%, ${config.accentColor} 58%, #3B2C85 100%)`,
+                        }}
+                      />
+                    </span>
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="font-display text-[15px] font-semibold tracking-tight text-[#F5F5F7] truncate">
+                      {config.idleContent === 'clock' ? clockText : 'En veille douce'}
                     </p>
-                    <p className="text-xs text-[#98989D]">
-                      Mercredi 23 décembre · Mode concentration désactivé
+                    <p className="text-xs text-[#8E8E93] truncate mt-0.5">
+                      {config.idleContent === 'clock'
+                        ? 'Aucune activité en cours'
+                        : 'Prêt pour la musique et le minuteur'}
                     </p>
                   </div>
+                </div>
+                <div className="flex items-center gap-2">
                   <button
                     type="button"
                     onClick={() => onSelectState('media')}
-                    className="rounded-full px-3 py-1.5 text-xs font-medium text-white transition-colors cursor-pointer"
+                    className="flex-1 rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap"
                     style={{ backgroundColor: accentSoft, color: config.accentColor }}
                   >
-                    Ouvrir média
+                    Musique
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onSelectState('timer')}
+                    className="flex-1 rounded-full bg-white/[0.08] px-3.5 py-1.5 text-xs font-medium text-[#D1D1D6] hover:bg-white/[0.14] hover:text-white transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    Minuteur
                   </button>
                 </div>
               </div>
@@ -521,13 +613,13 @@ export function DynamicIsland(props: DynamicIslandProps) {
               const pct = track.durationSec > 0 ? Math.min(100, (trackProgressSec / track.durationSec) * 100) : 0;
               return (
                 <div className="flex flex-1 flex-col justify-between pt-0.5">
-                  {/* Top row: 52px art + bold title/artist + 6-bar centered waveform */}
+                  {/* Top row: 54px album art/icon on left + bold title/artist + 6-bar live centered waveform on right */}
                   <div className="flex items-center gap-3.5">
                     <img
                       src={ALBUM_ART}
                       alt={track.album}
                       referrerPolicy="no-referrer"
-                      className="h-[52px] w-[52px] rounded-[13px] object-cover shrink-0 ring-1 ring-white/[0.08]"
+                      className="h-[54px] w-[54px] rounded-[13px] object-cover shrink-0 ring-1 ring-white/[0.12]"
                     />
                     <div className="min-w-0 flex-1">
                       <p className="text-[15px] font-semibold leading-tight text-white truncate">
@@ -537,19 +629,19 @@ export function DynamicIsland(props: DynamicIslandProps) {
                         {track.artist}
                       </p>
                     </div>
-                    <span className="flex items-center gap-[2.5px] h-5 shrink-0 pr-0.5" aria-hidden="true">
+                    <span className="flex items-center gap-[3px] h-6 shrink-0 pr-0.5" aria-hidden="true">
                       {[
-                        { h: 'h-2', anim: 'animate-eq-1' },
-                        { h: 'h-3.5', anim: 'animate-eq-2' },
-                        { h: 'h-5', anim: 'animate-eq-3' },
-                        { h: 'h-3', anim: 'animate-eq-4' },
-                        { h: 'h-4', anim: 'animate-eq-2' },
-                        { h: 'h-2', anim: 'animate-eq-1' },
+                        { h: 'h-1.5', anim: 'animate-wave-1' },
+                        { h: 'h-3', anim: 'animate-wave-2' },
+                        { h: 'h-5', anim: 'animate-wave-3' },
+                        { h: 'h-3.5', anim: 'animate-wave-4' },
+                        { h: 'h-4', anim: 'animate-wave-5' },
+                        { h: 'h-2', anim: 'animate-wave-6' },
                       ].map((bar, idx) => (
                         <span
                           key={idx}
-                          className={`w-[2.5px] rounded-full ${isPlaying && config.animateEqualizer ? `${bar.anim} h-5` : bar.h}`}
-                          style={{ backgroundColor: '#A99FE8' }}
+                          className={`w-[3px] rounded-full ${isPlaying && config.animateEqualizer ? `${bar.anim} h-6` : bar.h}`}
+                          style={{ backgroundColor: '#B4AAFF' }}
                         />
                       ))}
                     </span>

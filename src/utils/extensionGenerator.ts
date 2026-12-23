@@ -24,11 +24,11 @@ export function generateMetadataJson(rawConfig: IslandConfig): string {
   const metadata = {
     name: 'Îlot — Dynamic Island',
     description:
-      'Dynamic Island fidèle au design Apple (v8) pour GNOME Shell sur Fedora : zéro barre d’onglets superflue, onde audio 6 barres centrée, barre de progression Cairo 6 px avec temps restant négatif, commandes blanches sans bordure et bascule discrète vers le minuteur.',
+      'Dynamic Island fidèle au design Apple (v9) pour GNOME Shell sur Fedora : veille vivante avec lentille optique et onde douce au repos (sans masquer l’horloge GNOME), pochette à gauche et 6 barres audio centrées animées en temps réel, barre Cairo 6 px avec temps négatif et commandes blanches sans bordure.',
     uuid: EXTENSION_UUID,
     'settings-schema': EXTENSION_SCHEMA_ID,
     'shell-version': getSupportedShellVersions(config.gnomeVersion),
-    version: 8,
+    version: 9,
     url: 'https://github.com/fedora-desktop/ilot-gnome-extension',
   };
   return JSON.stringify(metadata, null, 2);
@@ -55,7 +55,7 @@ export function generateStylesheetCss(rawConfig: IslandConfig): string {
   const scale = (px: number) => `${Math.max(9, Math.round(px * (config.fontScale / 100)))}px`;
   const tnumCss = config.tabularNums ? '\n  font-feature-settings: "tnum";' : '';
 
-  return `/* Îlot v8 — Dynamic Island fidèle au design Apple pour GNOME Shell ${config.gnomeVersion}
+  return `/* Îlot v9 — Dynamic Island fidèle au design Apple pour GNOME Shell ${config.gnomeVersion}
  * Surface ${config.surfaceColor} sans box-shadow pour éviter tout halo rectangulaire sous Wayland.
  * Police recommandée sous Fedora : sudo dnf install -y rsms-inter-fonts
  */
@@ -156,21 +156,44 @@ export function generateStylesheetCss(rawConfig: IslandConfig): string {
   color: #ff9f0a;${tnumCss}
 }
 
-/* Onde audio centrée 6 barres style Apple Dynamic Island */
-.ilot-wave-box {
+/* Veille vivante style Apple (lentille optique + onde ambiante douce) */
+.ilot-idle-lens {
+  background-color: transparent;
+  border: none;
+  box-shadow: none;
+}
+
+.ilot-idle-wave-box {
   spacing: 2.5px;
 }
 
-.ilot-wave-bar {
+.ilot-idle-bar {
+  width: 2px;
+  border-radius: 99px;
+  background-color: rgba(199, 193, 248, 0.85);
+}
+
+.ilot-idle-bar-alt {
   width: 2px;
   border-radius: 99px;
   background-color: ${config.accentColor};
 }
 
-.ilot-wave-bar-lg {
-  width: 2.5px;
+/* Onde audio centrée 6 barres style Apple Dynamic Island */
+.ilot-wave-box {
+  spacing: 3px;
+}
+
+.ilot-wave-bar {
+  width: 2px;
   border-radius: 99px;
-  background-color: #a99fe8;
+  background-color: #b4aaff;
+}
+
+.ilot-wave-bar-lg {
+  width: 3px;
+  border-radius: 99px;
+  background-color: #b4aaff;
 }
 
 /* Contenu déplié — pur, sans barre d'onglets */
@@ -184,22 +207,22 @@ export function generateStylesheetCss(rawConfig: IslandConfig): string {
 
 /* Vue Média — reproduction fidèle d'Apple Dynamic Island */
 .ilot-media-top {
-  spacing: 13px;
+  spacing: 14px;
 }
 
 .ilot-album-art {
-  width: 52px;
-  height: 52px;
+  width: 54px;
+  height: 54px;
   border-radius: 13px;
-  background-color: rgba(255, 255, 255, 0.10);
+  background-color: rgba(255, 255, 255, 0.11);
   background-size: cover;
   background-position: center;
-  border: none;
+  border: 1px solid rgba(255, 255, 255, 0.12);
   box-shadow: none;
 }
 
 .ilot-album-icon {
-  color: #a1a1a6;
+  color: #f5f5f7;
 }
 
 .ilot-track-title {
@@ -429,7 +452,7 @@ export function generateGSchemaXml(rawConfig: IslandConfig): string {
     </key>
     <key name="idle-content" type="s">
       <default>'${config.idleContent}'</default>
-      <summary>Contenu affiché au repos ('clock', 'dot', 'minimal')</summary>
+      <summary>Contenu affiché au repos ('ambient', 'wave', 'dot', 'clock', 'minimal')</summary>
     </key>
     <key name="clock-format" type="s">
       <default>'${config.clockFormat}'</default>
@@ -503,6 +526,7 @@ export function generateExtensionJs(rawConfig: IslandConfig): string {
   const topOffset = isNotch ? 0 : config.topOffset;
   const earSize = isNotch ? config.earSize : 0;
   const [surfR, surfG, surfB] = hexToRgbNormalized(config.surfaceColor);
+  const [accR, accG, accB] = hexToRgbNormalized(config.accentColor);
 
   const enabledTabs: string[] = [];
   if (config.modules.media) enabledTabs.push('media');
@@ -511,10 +535,10 @@ export function generateExtensionJs(rawConfig: IslandConfig): string {
 
   const defaultTab = enabledTabs.includes(config.defaultTab) ? config.defaultTab : enabledTabs[0];
 
-  return `// Îlot v8 — Dynamic Island fidèle au design Apple pour GNOME Shell ${config.gnomeVersion}
+  return `// Îlot v9 — Dynamic Island fidèle au design Apple pour GNOME Shell ${config.gnomeVersion}
 // UUID : ${EXTENSION_UUID} · Compatible GNOME 45–50 (Wayland & X11)
-// Design v8 : Zéro barre d'onglets, onde audio 6 barres centrée, barre Cairo 6 px sans curseur
-// avec temps restant négatif, commandes blanches sans bordure et bascule discrète vers le minuteur.
+// Design v9 : Veille vivante optique (sans horloge dans l'îlot), pochette à gauche + 6 barres
+// audio centrées animées en temps réel, barre Cairo 6 px avec temps négatif, zéro barre d'onglets.
 
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
@@ -529,6 +553,7 @@ const ANIM_MODE = ${curve.clutterMode};
 const IS_NOTCH_MODE = ${isNotch};
 const EAR_SIZE = ${earSize};
 const SURFACE_RGB = [${surfR}, ${surfG}, ${surfB}];
+const ACCENT_RGB = [${accR}, ${accG}, ${accB}];
 const DEFAULT_WIDTH = ${config.compactWidth};
 const DEFAULT_EXPANDED_WIDTH = ${config.expandedWidth};
 const DEFAULT_HEIGHT = ${config.compactHeight};
@@ -566,6 +591,9 @@ export default class IlotExtension extends Extension {
         this._pointerWatchId = null;
         this._outsideTicks = 0;
         this._originalClockVisible = null;
+        this._wavePhase = 0;
+        this._idlePhase = 0;
+        this._idleTick = 0;
 
         // État Média (MPRIS)
         this._mprisBusName = null;
@@ -688,15 +716,87 @@ export default class IlotExtension extends Extension {
         return ear;
     }
 
+    _buildIdleLens(size = 16) {
+        const lens = new St.DrawingArea({
+            style_class: 'ilot-idle-lens',
+            width: size,
+            height: size,
+            y_align: Clutter.ActorAlign.CENTER,
+            x_align: Clutter.ActorAlign.CENTER,
+            reactive: false,
+        });
+        lens.connect('repaint', area => {
+            const cr = area.get_context();
+            const [w, h] = area.get_surface_size();
+            const cx = w / 2;
+            const cy = h / 2;
+            const pulse = 0.5 + 0.5 * Math.sin(this._idlePhase || 0);
+
+            // Halo ambiant doux
+            cr.setSourceRGBA(ACCENT_RGB[0], ACCENT_RGB[1], ACCENT_RGB[2], 0.16 + pulse * 0.22);
+            cr.arc(cx, cy, Math.min(cx, cy), 0, Math.PI * 2);
+            cr.fill();
+
+            // Boîtier verre obsidienne façon capteur MacBook Pro
+            cr.setSourceRGBA(0.055, 0.067, 0.094, 1);
+            cr.arc(cx, cy, Math.min(cx, cy) - 1.5, 0, Math.PI * 2);
+            cr.fill();
+
+            cr.setLineWidth(1);
+            cr.setSourceRGBA(1, 1, 1, 0.16);
+            cr.arc(cx, cy, Math.min(cx, cy) - 1.5, 0, Math.PI * 2);
+            cr.stroke();
+
+            // Iris lumineux pulsant
+            const coreR = Math.max(2.2, (Math.min(cx, cy) - 4.2) * (0.86 + pulse * 0.22));
+            cr.setSourceRGBA(ACCENT_RGB[0], ACCENT_RGB[1], ACCENT_RGB[2], 0.78 + pulse * 0.22);
+            cr.arc(cx, cy, coreR, 0, Math.PI * 2);
+            cr.fill();
+
+            // Reflet spéculaire Apple
+            cr.setSourceRGBA(0.92, 0.96, 1.0, 0.65 + pulse * 0.25);
+            cr.arc(cx - coreR * 0.28, cy - coreR * 0.28, Math.max(0.8, coreR * 0.34), 0, Math.PI * 2);
+            cr.fill();
+
+            cr.$dispose();
+        });
+        return lens;
+    }
+
+    _buildIdleWave(count = 5) {
+        const box = new St.BoxLayout({
+            ${boxHorizontal},
+            style_class: 'ilot-idle-wave-box',
+            y_align: Clutter.ActorAlign.CENTER,
+            x_align: Clutter.ActorAlign.CENTER,
+            height: 16,
+        });
+        const bars = [];
+        const baseHeights = count === 7
+            ? [5, 9, 13, 15, 11, 8, 5]
+            : [5, 9, 13, 9, 5];
+        for (let i = 0; i < count; i++) {
+            const bar = new St.Widget({
+                style_class: i % 2 === 0 ? 'ilot-idle-bar' : 'ilot-idle-bar-alt',
+                height: baseHeights[i] || 6,
+                y_align: Clutter.ActorAlign.CENTER,
+                opacity: 195,
+            });
+            bars.push(bar);
+            box.add_child(bar);
+        }
+        return { box, bars };
+    }
+
     _buildWaveform(large = false) {
         const box = new St.BoxLayout({
             ${boxHorizontal},
             style_class: 'ilot-wave-box',
             y_align: Clutter.ActorAlign.CENTER,
-            height: large ? 22 : 12,
+            height: large ? 24 : 14,
         });
         const bars = [];
-        const initHeights = large ? [6, 13, 20, 11, 16, 7] : [4, 8, 11, 7, 9, 4];
+        const initHeights = large ? [6, 13, 21, 12, 17, 8] : [4, 8, 12, 7, 10, 4];
         for (const h of initHeights) {
             const bar = new St.Widget({
                 style_class: large ? 'ilot-wave-bar-lg' : 'ilot-wave-bar',
@@ -742,6 +842,22 @@ export default class IlotExtension extends Extension {
             height: this._getInt('compact-height', DEFAULT_HEIGHT),
         });
 
+        this._idleLens = this._buildIdleLens(16);
+        this._idleLens.hide();
+
+        this._compactSpacer = new St.Widget({ x_expand: true });
+        this._compactSpacer.hide();
+
+        const idleWave = this._buildIdleWave(5);
+        this._idleWaveBox = idleWave.box;
+        this._idleWaveBars = idleWave.bars;
+        this._idleWaveBox.hide();
+
+        const idleCenterWave = this._buildIdleWave(7);
+        this._idleCenterWaveBox = idleCenterWave.box;
+        this._idleCenterWaveBars = idleCenterWave.bars;
+        this._idleCenterWaveBox.hide();
+
         this._compactArt = new St.Bin({
             style_class: 'ilot-compact-art',
             y_align: Clutter.ActorAlign.CENTER,
@@ -762,19 +878,12 @@ export default class IlotExtension extends Extension {
         });
         this._compactTitle.clutter_text.ellipsize = Pango.EllipsizeMode.END;
 
-        this._compactDot = new St.Widget({
-            style_class: 'ilot-compact-dot',
-            x_align: Clutter.ActorAlign.CENTER,
-            y_align: Clutter.ActorAlign.CENTER,
-            visible: false,
-        });
-
         this._compactClock = new St.Label({
             text: this._formatNow(),
             style_class: 'ilot-compact-clock',
             x_align: Clutter.ActorAlign.CENTER,
             y_align: Clutter.ActorAlign.CENTER,
-            visible: true,
+            visible: false,
         });
         this._compactClock.clutter_text.ellipsize = Pango.EllipsizeMode.NONE;
 
@@ -791,9 +900,12 @@ export default class IlotExtension extends Extension {
         this._compactWaveBars = compactWave.bars;
         this._compactWaveBox.hide();
 
+        this._compactRow.add_child(this._idleLens);
+        this._compactRow.add_child(this._compactSpacer);
+        this._compactRow.add_child(this._idleWaveBox);
+        this._compactRow.add_child(this._idleCenterWaveBox);
         this._compactRow.add_child(this._compactArt);
         this._compactRow.add_child(this._compactTitle);
-        this._compactRow.add_child(this._compactDot);
         this._compactRow.add_child(this._compactClock);
         this._compactRow.add_child(this._compactTimer);
         this._compactRow.add_child(this._compactWaveBox);
@@ -930,7 +1042,7 @@ export default class IlotExtension extends Extension {
             y_align: Clutter.ActorAlign.CENTER,
             child: new St.Icon({
                 icon_name: 'audio-x-generic-symbolic',
-                icon_size: 24,
+                icon_size: 26,
                 style_class: 'ilot-album-icon',
             }),
         });
@@ -1305,17 +1417,22 @@ export default class IlotExtension extends Extension {
         const mediaInd = this._getString('media-indicator', DEFAULT_MEDIA_INDICATOR);
         const showTitle = this._getBool('compact-show-title', DEFAULT_COMPACT_SHOW_TITLE);
 
+        this._idleLens.hide();
+        this._compactSpacer.hide();
+        this._idleWaveBox.hide();
+        this._idleCenterWaveBox.hide();
         this._compactArt.hide();
         this._compactTitle.hide();
-        this._compactDot.hide();
         this._compactClock.hide();
         this._compactTimer.hide();
         this._compactWaveBox.hide();
 
         if (this._timerRunning) {
+            this._compactRow.x_align = Clutter.ActorAlign.CENTER;
             this._compactTimer.set_text(this._formatSeconds(this._timerRemainingSec));
             this._compactTimer.show();
         } else if (hasMedia && compactWidth >= 84) {
+            this._compactRow.x_align = Clutter.ActorAlign.FILL;
             if (mediaInd !== 'minimal') this._compactArt.show();
             if (showTitle && this._trackTitle && compactWidth >= 140) {
                 this._compactTitle.set_text(this._trackTitle);
@@ -1323,11 +1440,27 @@ export default class IlotExtension extends Extension {
             }
             if (mediaInd === 'equalizer') this._compactWaveBox.show();
         } else {
-            if (idleMode === 'clock' && compactWidth >= 68) {
+            if (idleMode === 'ambient') {
+                this._idleLens.show();
+                if (compactWidth >= 84) {
+                    this._compactRow.x_align = Clutter.ActorAlign.FILL;
+                    this._compactSpacer.show();
+                    this._idleWaveBox.show();
+                } else {
+                    this._compactRow.x_align = Clutter.ActorAlign.CENTER;
+                }
+            } else if (idleMode === 'wave') {
+                this._compactRow.x_align = Clutter.ActorAlign.CENTER;
+                this._idleCenterWaveBox.show();
+            } else if (idleMode === 'clock' && compactWidth >= 68) {
+                this._compactRow.x_align = Clutter.ActorAlign.CENTER;
                 this._compactClock.set_text(this._formatNow());
                 this._compactClock.show();
             } else if (idleMode === 'dot' || (idleMode === 'clock' && compactWidth < 68)) {
-                this._compactDot.show();
+                this._compactRow.x_align = Clutter.ActorAlign.CENTER;
+                this._idleLens.show();
+            } else {
+                this._compactRow.x_align = Clutter.ActorAlign.CENTER;
             }
         }
     }
@@ -1524,24 +1657,58 @@ export default class IlotExtension extends Extension {
     }
 
     _startWaveLoop() {
-        const id = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 180, () => {
-            if (!this._isPlaying || !this._getBool('animate-equalizer', DEFAULT_ANIMATE_EQ))
-                return GLib.SOURCE_CONTINUE;
-            const animateSet = (bars, maxH) => {
-                if (!bars) return;
-                for (const bar of bars) {
-                    const targetH = Math.max(4, Math.round(4 + Math.random() * (maxH - 4)));
-                    bar.ease({
-                        height: targetH,
-                        duration: 165,
-                        mode: Clutter.AnimationMode.EASE_IN_OUT_SINE,
-                    });
+        const id = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 140, () => {
+            const animEnabled = this._getBool('animate-equalizer', DEFAULT_ANIMATE_EQ);
+
+            // Onde musicale harmonique fluide en temps réel pendant la lecture MPRIS
+            if (this._isPlaying && animEnabled) {
+                this._wavePhase += 0.58;
+                const animateHarmonic = (bars, maxH) => {
+                    if (!bars) return;
+                    const len = bars.length;
+                    for (let i = 0; i < len; i++) {
+                        const s1 = Math.sin(this._wavePhase + i * 0.92);
+                        const s2 = Math.sin(this._wavePhase * 1.65 - i * 1.35);
+                        const norm = Math.max(0, Math.min(1, 0.5 + 0.34 * s1 + 0.22 * s2));
+                        const targetH = Math.max(4, Math.round(4 + norm * (maxH - 4)));
+                        bars[i].ease({
+                            height: targetH,
+                            duration: 135,
+                            mode: Clutter.AnimationMode.EASE_IN_OUT_SINE,
+                        });
+                    }
+                };
+                if (this._expanded && this._activeTab === 'media')
+                    animateHarmonic(this._waveBars, 23);
+                else if (!this._expanded)
+                    animateHarmonic(this._compactWaveBars, 13);
+            }
+
+            // Veille vivante calme (lentille optique + onde ambiante douce) quand rien ne joue
+            this._idleTick = (this._idleTick + 1) % 2;
+            if (!this._expanded && !this._isPlaying && !this._timerRunning && this._idleTick === 0) {
+                const idleMode = this._getString('idle-content', DEFAULT_IDLE_CONTENT);
+                if (idleMode === 'ambient' || idleMode === 'dot') {
+                    this._idlePhase += 0.34;
+                    if (this._idleLens) this._idleLens.queue_repaint();
                 }
-            };
-            if (this._expanded && this._activeTab === 'media')
-                animateSet(this._waveBars, 21);
-            else if (!this._expanded)
-                animateSet(this._compactWaveBars, 11);
+                if (idleMode === 'ambient' || idleMode === 'wave') {
+                    const targetBars = idleMode === 'wave' ? this._idleCenterWaveBars : this._idleWaveBars;
+                    if (targetBars) {
+                        for (let i = 0; i < targetBars.length; i++) {
+                            const wave = 0.5 + 0.5 * Math.sin(this._idlePhase + i * 0.72);
+                            const h = Math.round(4 + wave * 10);
+                            targetBars[i].ease({
+                                height: h,
+                                opacity: Math.round(135 + wave * 115),
+                                duration: 260,
+                                mode: Clutter.AnimationMode.EASE_IN_OUT_SINE,
+                            });
+                        }
+                    }
+                }
+            }
+
             return GLib.SOURCE_CONTINUE;
         });
         this._timers.push(id);
@@ -1809,6 +1976,7 @@ export default class IlotExtension extends Extension {
         this._drawer = null;
         this._compactTrigger = null;
         this._progressBar = null;
+        this._idleLens = null;
         this._settings = null;
     }
 }
@@ -1816,7 +1984,7 @@ export default class IlotExtension extends Extension {
 }
 
 export function generatePrefsJs(): string {
-  return `// Préférences GTK4 / Libadwaita pour Îlot v8 (Fedora GNOME Extensions)
+  return `// Préférences GTK4 / Libadwaita pour Îlot v9 (Fedora GNOME Extensions)
 
 import Adw from 'gi://Adw';
 import Gio from 'gi://Gio';
@@ -1865,9 +2033,24 @@ export default class IlotPreferences extends ExtensionPreferences {
         window.add(behaviorPage);
 
         const interactGroup = new Adw.PreferencesGroup({
-            title: 'Interactions et horloge',
+            title: 'Veille, interactions et horloge',
         });
         behaviorPage.add(interactGroup);
+
+        const idleValues = ['ambient', 'wave', 'dot', 'clock', 'minimal'];
+        const idleLabels = ['Présence vivante (lentille + onde)', 'Onde douce', 'Orbe lumineux', 'Horloge', 'Minimal (noir pur)'];
+        const idleRow = new Adw.ComboRow({
+            title: 'Contenu au repos',
+            subtitle: 'Affichage captivant lorsqu\\'aucune activité n\\'est en cours.',
+            model: Gtk.StringList.new(idleLabels),
+        });
+        const currentIdle = settings.get_string('idle-content');
+        idleRow.selected = Math.max(0, idleValues.indexOf(currentIdle));
+        idleRow.connect('notify::selected', () => {
+            const val = idleValues[idleRow.selected] ?? 'ambient';
+            settings.set_string('idle-content', val);
+        });
+        interactGroup.add(idleRow);
 
         const bindToggle = (group, key, title, subtitle) => {
             const row = new Adw.SwitchRow({ title, subtitle });
@@ -1881,7 +2064,7 @@ export default class IlotPreferences extends ExtensionPreferences {
         bindToggle(interactGroup, 'hide-default-clock', 'Masquer l\\'horloge GNOME', 'Uniquement si l\\'îlot affiche l\\'heure.');
         bindToggle(interactGroup, 'show-seconds', 'Afficher les secondes', 'Ajoute les secondes à l\\'horloge.');
         bindToggle(interactGroup, 'compact-show-title', 'Titre média compact', 'Affiche le nom du morceau en mode replié.');
-        bindToggle(interactGroup, 'animate-equalizer', 'Onde audio animée', 'Animation des 6 barres audio MPRIS.');
+        bindToggle(interactGroup, 'animate-equalizer', 'Onde audio animée', 'Animation harmonique des 6 barres audio MPRIS.');
 
         // ── Page 3 : Modules ──────────────────────────────────────────────
         const modulesPage = new Adw.PreferencesPage({
@@ -1911,7 +2094,7 @@ UUID="${EXTENSION_UUID}"
 TARGET_DIR="\${HOME}/.local/share/gnome-shell/extensions/\${UUID}"
 SCRIPT_DIR="$(cd "$(dirname "\${BASH_SOURCE[0]}")" && pwd)"
 
-echo "Installation de Îlot v8 (\${UUID})..."
+echo "Installation de Îlot v9 (\${UUID})..."
 if command -v gnome-shell >/dev/null 2>&1; then
   echo "Version détectée : $(gnome-shell --version)"
 else
@@ -1944,7 +2127,7 @@ echo ""
 echo "Installation terminée dans : \${TARGET_DIR}"
 echo "Astuce police style Apple : sudo dnf install -y rsms-inter-fonts"
 if [ "\${XDG_SESSION_TYPE:-}" = "wayland" ]; then
-  echo "Sur Fedora Wayland : déconnectez-vous puis reconnectez-vous pour charger Îlot v8."
+  echo "Sur Fedora Wayland : déconnectez-vous puis reconnectez-vous pour charger Îlot v9."
   echo "Vérification après reconnexion : gnome-extensions info \${UUID}"
 else
   echo "Sur X11 : appuyez sur Alt+F2, tapez 'r', puis Entrée."
@@ -1974,42 +2157,42 @@ export function generateAllExtensionFiles(config: IslandConfig): GeneratedFile[]
       path: 'extension.js',
       filename: 'extension.js',
       language: 'javascript',
-      description: 'Cœur ESM v8 fidèle au Dynamic Island Apple : zéro barre d’onglets, onde 6 barres centrée, barre Cairo 6 px avec temps négatif, commandes blanches pures.',
+      description: 'Cœur ESM v9 : veille vivante (lentille optique + onde douce), pochette à gauche + 6 barres audio centrées en temps réel, barre Cairo 6 px avec temps négatif.',
       content: generateExtensionJs(config),
     },
     {
       path: 'stylesheet.css',
       filename: 'stylesheet.css',
       language: 'css',
-      description: 'Feuille de style Apple v8 (squircle 36 px, commandes blanches sans cercle, mode étroit 50–96 px, zéro box-shadow).',
+      description: 'Feuille de style Apple v9 (squircle 36 px, veille vivante, onde centrée lavande, zéro box-shadow).',
       content: generateStylesheetCss(config),
     },
     {
       path: 'metadata.json',
       filename: 'metadata.json',
       language: 'json',
-      description: 'Manifeste GNOME Shell 45 à 50 (Fedora 39 à 44) — v8.',
+      description: 'Manifeste GNOME Shell 45 à 50 (Fedora 39 à 44) — v9.',
       content: generateMetadataJson(config),
     },
     {
       path: 'prefs.js',
       filename: 'prefs.js',
       language: 'javascript',
-      description: 'Fenêtre de préférences native GTK4 / Libadwaita (largeur compacte dès 50 px, déployée dès 360 px).',
+      description: 'Fenêtre de préférences native GTK4 / Libadwaita (sélection du mode de veille, largeurs 50–280 / 360–480 px).',
       content: generatePrefsJs(),
     },
     {
       path: `schemas/${EXTENSION_SCHEMA_ID}.gschema.xml`,
       filename: `${EXTENSION_SCHEMA_ID}.gschema.xml`,
       language: 'xml',
-      description: 'Schéma GSettings épuré (Média & Minuteur, largeur compacte 50 à 280 px).',
+      description: 'Schéma GSettings épuré (veille vivante, Média & Minuteur).',
       content: generateGSchemaXml(config),
     },
     {
       path: 'install.sh',
       filename: 'install.sh',
       language: 'bash',
-      description: 'Script d’installation propre v8 et d’activation sur Fedora.',
+      description: 'Script d’installation propre v9 et d’activation sur Fedora.',
       content: generateInstallScript(),
     },
     {
