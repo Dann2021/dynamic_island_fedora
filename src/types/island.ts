@@ -78,6 +78,11 @@ export interface IslandConfig {
   hideClockOnBar: boolean;
   hideOnFullscreen: boolean;
 
+  // Fonctions avancées v12
+  adaptiveAlbumColor: boolean;
+  privacyIndicators: boolean;
+  liveActivities: boolean;
+
   // Minuteur
   defaultTimerMin: number;
 

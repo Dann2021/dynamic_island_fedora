@@ -24,11 +24,11 @@ export function generateMetadataJson(rawConfig: IslandConfig): string {
   const metadata = {
     name: 'Îlot — Dynamic Island',
     description:
-      'Dynamic Island fidèle au design Apple (v11) pour GNOME Shell sur Fedora : masquage fiable et par défaut de l’horloge GNOME, ajustement exact à la hauteur de la barre supérieure, notifications entrantes en direct, veille vivante optique et 6 barres audio centrées.',
+      'Dynamic Island fidèle au design Apple (v12) pour GNOME Shell sur Fedora : OSD volume/luminosité + molette, confidentialité micro/caméra & Bluetooth, couleur adaptative de pochette, seek interactif, activités en direct (capture écran, batterie, Pomodoro), étagère de fichiers glisser-déposer et notifications empilées avec mini-calendrier.',
     uuid: EXTENSION_UUID,
     'settings-schema': EXTENSION_SCHEMA_ID,
     'shell-version': getSupportedShellVersions(config.gnomeVersion),
-    version: 11,
+    version: 12,
     url: 'https://github.com/fedora-desktop/ilot-gnome-extension',
   };
   return JSON.stringify(metadata, null, 2);
@@ -55,7 +55,7 @@ export function generateStylesheetCss(rawConfig: IslandConfig): string {
   const scale = (px: number) => `${Math.max(9, Math.round(px * (config.fontScale / 100)))}px`;
   const tnumCss = config.tabularNums ? '\n  font-feature-settings: "tnum";' : '';
 
-  return `/* Îlot v11 — Dynamic Island fidèle au design Apple pour GNOME Shell ${config.gnomeVersion}
+  return `/* Îlot v12 — Dynamic Island fidèle au design Apple pour GNOME Shell ${config.gnomeVersion}
  * Surface ${config.surfaceColor} sans box-shadow pour éviter tout halo rectangulaire sous Wayland.
  * Police recommandée sous Fedora : sudo dnf install -y rsms-inter-fonts
  */
@@ -448,6 +448,179 @@ export function generateStylesheetCss(rawConfig: IslandConfig): string {
   font-weight: 400;
   color: #a1a1a6;
 }
+
+/* v12 — OSD Volume / Luminosité intégré (macOS) */
+.ilot-compact-osd-icon {
+  color: #f5f5f7;
+}
+
+.ilot-compact-osd-track {
+  background-color: rgba(255, 255, 255, 0.20);
+  border-radius: 99px;
+  height: 5px;
+  min-width: 72px;
+}
+
+.ilot-compact-osd-fill {
+  background-color: #f5f5f7;
+  border-radius: 99px;
+  height: 5px;
+}
+
+.ilot-osd-bar {
+  background-color: transparent;
+  border: none;
+  box-shadow: none;
+}
+
+.ilot-compact-osd-label {
+  font-size: ${scale(10.5)};
+  font-weight: ${weightMeta.clock};
+  color: #f5f5f7;${tnumCss}
+}
+
+/* v12 — Points de confidentialité micro / caméra & enregistrement d'écran */
+.ilot-privacy-dot-mic {
+  width: 6px;
+  height: 6px;
+  border-radius: 99px;
+  background-color: #ff9f0a;
+}
+
+.ilot-privacy-dot-cam {
+  width: 6px;
+  height: 6px;
+  border-radius: 99px;
+  background-color: #30d158;
+}
+
+.ilot-rec-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 99px;
+  background-color: #ff453a;
+}
+
+.ilot-compact-rec-label {
+  font-size: ${scale(11)};
+  font-weight: ${weightMeta.clock};
+  color: #ff453a;${tnumCss}
+}
+
+/* v12 — Toasts Live Activity (Bluetooth AirPods, Charge, Batterie faible) */
+.ilot-toast-icon {
+  color: #30d158;
+}
+
+.ilot-toast-icon-warn {
+  color: #ff453a;
+}
+
+.ilot-toast-icon-bt {
+  color: ${config.accentColor};
+}
+
+.ilot-toast-label {
+  font-size: ${scale(11.5)};
+  font-weight: 600;
+  color: #f5f5f7;
+}
+
+.ilot-toast-sub {
+  font-size: ${scale(10.5)};
+  font-weight: ${weightMeta.clock};
+  color: #30d158;${tnumCss}
+}
+
+/* v12 — Points de cycle Pomodoro */
+.ilot-pomo-row {
+  spacing: 5px;
+}
+
+.ilot-pomo-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 99px;
+  background-color: rgba(255, 255, 255, 0.22);
+}
+
+.ilot-pomo-dot-active {
+  background-color: #ff9f0a;
+}
+
+/* v12 — Centre de notifications empilé */
+.ilot-notif-header-row {
+  spacing: 6px;
+}
+
+.ilot-notif-count {
+  font-size: ${scale(10.5)};
+  font-weight: ${weightMeta.clock};
+  color: #8e8e93;${tnumCss}
+}
+
+.ilot-mini-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 99px;
+  background-color: rgba(255, 255, 255, 0.08);
+  color: #d1d1d6;
+  border: none;
+  box-shadow: none;
+  padding: 0;
+}
+
+.ilot-mini-btn:hover {
+  background-color: rgba(255, 255, 255, 0.18);
+  color: #ffffff;
+}
+
+/* v12 — Étagère de fichiers (AirDrop / DropZone) */
+.ilot-shelf-list {
+  spacing: 6px;
+}
+
+.ilot-shelf-row {
+  spacing: 8px;
+  padding: 6px 10px;
+  border-radius: 12px;
+  background-color: rgba(255, 255, 255, 0.07);
+  border: none;
+  box-shadow: none;
+}
+
+.ilot-shelf-name {
+  font-size: ${scale(11.5)};
+  font-weight: 500;
+  color: #f5f5f7;
+}
+
+.ilot-shelf-empty {
+  font-size: ${scale(11.5)};
+  color: #8e8e93;
+  padding: 12px 0;
+}
+
+.ilot-capsule-drop {
+  border: 1px solid ${config.accentColor};
+}
+
+/* v12 — Mini-aperçu date / calendrier */
+.ilot-cal-time {
+  font-size: ${scale(26)};
+  font-weight: ${weightMeta.clock};
+  color: #f5f5f7;${tnumCss}
+}
+
+.ilot-cal-date {
+  font-size: ${scale(12)};
+  font-weight: 500;
+  color: #a1a1a6;
+}
+
+.ilot-actions-row {
+  spacing: 6px;
+}
 `;
 }
 
@@ -563,6 +736,26 @@ export function generateGSchemaXml(rawConfig: IslandConfig): string {
       <default>${config.modules.notifications}</default>
       <summary>Module aperçu des notifications</summary>
     </key>
+    <key name="enable-osd" type="b">
+      <default>${config.modules.osd}</default>
+      <summary>Module OSD volume et luminosité intégré</summary>
+    </key>
+    <key name="enable-shelf" type="b">
+      <default>${config.modules.shelf}</default>
+      <summary>Module étagère de fichiers glisser-déposer</summary>
+    </key>
+    <key name="enable-adaptive-color" type="b">
+      <default>${config.adaptiveAlbumColor}</default>
+      <summary>Teinte adaptative inspirée de la pochette d'album</summary>
+    </key>
+    <key name="enable-privacy-bt" type="b">
+      <default>${config.privacyIndicators}</default>
+      <summary>Points de confidentialité micro/caméra et alertes Bluetooth</summary>
+    </key>
+    <key name="enable-live-activities" type="b">
+      <default>${config.liveActivities}</default>
+      <summary>Activités en direct (capture d'écran, batterie, cycle Pomodoro)</summary>
+    </key>
   </schema>
 </schemalist>
 `;
@@ -591,10 +784,11 @@ export function generateExtensionJs(rawConfig: IslandConfig): string {
 
   const defaultTab = enabledTabs.includes(config.defaultTab) ? config.defaultTab : enabledTabs[0];
 
-  return `// Îlot v11 — Dynamic Island fidèle au design Apple pour GNOME Shell ${config.gnomeVersion}
+  return `// Îlot v12 — Dynamic Island fidèle au design Apple pour GNOME Shell ${config.gnomeVersion}
 // UUID : ${EXTENSION_UUID} · Compatible GNOME 45–50 (Wayland & X11)
-// Design v11 : Horloge GNOME masquée proprement par défaut, ajustement exact à la hauteur
-// de la barre supérieure, notifications entrantes en direct, pochette + 6 barres espacées.
+// Design v12 : OSD volume/luminosité + molette, confidentialité micro/caméra & Bluetooth,
+// couleur adaptative de pochette, seek interactif, activités en direct (capture écran, batterie,
+// Pomodoro), étagère glisser-déposer et notifications empilées avec mini-calendrier.
 
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
@@ -603,6 +797,7 @@ import Pango from 'gi://Pango';
 import St from 'gi://St';
 
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
+import * as DND from 'resource:///org/gnome/shell/ui/dnd.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 const ANIM_MODE = ${curve.clutterMode};
@@ -629,7 +824,14 @@ const DEFAULT_MEDIA_INDICATOR = '${config.mediaIndicator}';
 const DEFAULT_ANIMATE_EQ = ${config.animateEqualizer};
 const DEFAULT_TIMER_MIN = ${config.defaultTimerMin};
 const DEFAULT_ENABLE_NOTIFICATIONS = ${config.modules.notifications};
+const DEFAULT_ENABLE_OSD = ${config.modules.osd};
+const DEFAULT_ENABLE_SHELF = ${config.modules.shelf};
+const DEFAULT_ADAPTIVE_COLOR = ${config.adaptiveAlbumColor};
+const DEFAULT_PRIVACY_BT = ${config.privacyIndicators};
+const DEFAULT_LIVE_ACTIVITIES = ${config.liveActivities};
 const ENABLED_TABS = ${JSON.stringify(enabledTabs)};
+const MAX_NOTIF_HISTORY = 5;
+const MAX_SHELF_ITEMS = 8;
 
 export default class IlotExtension extends Extension {
     enable() {
@@ -657,28 +859,66 @@ export default class IlotExtension extends Extension {
         this._idlePhase = 0;
         this._idleTick = 0;
 
-        // État Média (MPRIS)
+        // État Média (MPRIS) & couleur adaptative
         this._mprisBusName = null;
         this._isPlaying = false;
         this._trackTitle = '';
+        this._trackId = '';
         this._trackLengthUs = 0;
         this._trackPositionUs = 0;
         this._progressRatio = 0;
         this._currentArtUrl = '';
+        this._albumRgb = null;
         this._coverTmpPath = GLib.build_filenamev([GLib.get_tmp_dir(), 'ilot-cover.img']);
 
-        // État Minuteur
+        // État Minuteur & cycle Pomodoro (4 sessions Focus / Pause)
         this._timerDurationSec = this._getInt('default-timer-min', DEFAULT_TIMER_MIN) * 60;
         this._timerRemainingSec = this._timerDurationSec;
         this._timerRunning = false;
+        this._pomoMode = 'focus';
+        this._pomoSession = 1;
 
-        // État Notifications GNOME en direct
+        // État Notifications GNOME en direct (pile de 5)
         this._notifTimerId = null;
         this._notifSources = new Map();
         this._traySignals = [];
+        this._notifHistory = [];
+        this._notifIndex = 0;
         this._activeNotif = null;
         this._notifBannerActive = false;
         this._notifUnread = false;
+
+        // État OSD Volume / Luminosité
+        this._osdTimerId = null;
+        this._osdActive = false;
+        this._osdIcon = 'audio-volume-high-symbolic';
+        this._osdLevel = 0;
+        this._origOsdShow = null;
+        this._origOsdShowOne = null;
+
+        // État Confidentialité micro / caméra & Bluetooth
+        this._micActive = false;
+        this._camActive = false;
+        this._btSubId = null;
+        this._toastTimerId = null;
+        this._toastActive = false;
+        this._toastKind = 'bt';
+        this._toastIcon = 'audio-headphones-symbolic';
+        this._toastLabel = '';
+        this._toastSub = '';
+
+        // État Activités en direct (Capture écran + Batterie UPower)
+        this._screencastActive = false;
+        this._screencastSec = 0;
+        this._screencastSignalId = null;
+        this._upowerProxy = null;
+        this._upowerSignalId = null;
+        this._lastBatteryState = -1;
+        this._lowBatteryAlerted = false;
+
+        // État Étagère de fichiers (AirDrop / DropZone)
+        this._shelfPath = GLib.build_filenamev([GLib.get_user_cache_dir(), 'ilot-shelf.json']);
+        this._shelfItems = this._loadShelf();
 
         this._buildUi();
 
@@ -713,6 +953,9 @@ export default class IlotExtension extends Extension {
         this._startWaveLoop();
         this._discoverMprisPlayer();
         this._initNotificationListener();
+        this._initOsdWrapper();
+        this._initBluetoothListener();
+        this._initLiveActivities();
 
         this._monitorsChangedId = Main.layoutManager.connect(
             'monitors-changed',
@@ -730,6 +973,7 @@ export default class IlotExtension extends Extension {
 
         if (this._settings) {
             this._settingsChangedId = this._settings.connect('changed', () => {
+                this._applyAdaptiveColors();
                 this._syncClockVisibility();
                 this._syncCompactContent();
                 this._reposition(false);
@@ -823,8 +1067,10 @@ export default class IlotExtension extends Extension {
             const cy = h / 2;
             const pulse = 0.5 + 0.5 * Math.sin(this._idlePhase || 0);
 
-            // Halo ambiant doux
-            cr.setSourceRGBA(ACCENT_RGB[0], ACCENT_RGB[1], ACCENT_RGB[2], 0.16 + pulse * 0.22);
+            // Halo ambiant doux (teinté par la pochette si activé)
+            const adaptive = this._albumRgb && this._getBool('enable-adaptive-color', DEFAULT_ADAPTIVE_COLOR);
+            const haloRgb = adaptive ? this._albumRgb : ACCENT_RGB;
+            cr.setSourceRGBA(haloRgb[0], haloRgb[1], haloRgb[2], 0.18 + pulse * 0.24);
             cr.arc(cx, cy, Math.min(cx, cy), 0, Math.PI * 2);
             cr.fill();
 
@@ -840,7 +1086,7 @@ export default class IlotExtension extends Extension {
 
             // Iris lumineux pulsant
             const coreR = Math.max(2.2, (Math.min(cx, cy) - 4.2) * (0.86 + pulse * 0.22));
-            cr.setSourceRGBA(ACCENT_RGB[0], ACCENT_RGB[1], ACCENT_RGB[2], 0.78 + pulse * 0.22);
+            cr.setSourceRGBA(haloRgb[0], haloRgb[1], haloRgb[2], 0.78 + pulse * 0.22);
             cr.arc(cx, cy, coreR, 0, Math.PI * 2);
             cr.fill();
 
@@ -1014,6 +1260,102 @@ export default class IlotExtension extends Extension {
         this._compactWaveBars = compactWave.bars;
         this._compactWaveBox.hide();
 
+        // Éléments compacts v12 : OSD volume/luminosité, enregistrement, toast Bluetooth/batterie, points confidentialité
+        this._compactOsdIcon = new St.Icon({
+            icon_name: 'audio-volume-high-symbolic',
+            icon_size: 13,
+            style_class: 'ilot-compact-osd-icon',
+            y_align: Clutter.ActorAlign.CENTER,
+            visible: false,
+        });
+        this._compactOsdBar = new St.DrawingArea({
+            style_class: 'ilot-osd-bar',
+            width: 84,
+            height: 10,
+            x_expand: true,
+            y_align: Clutter.ActorAlign.CENTER,
+            visible: false,
+        });
+        this._compactOsdBar.connect('repaint', area => {
+            const cr = area.get_context();
+            const [w, h] = area.get_surface_size();
+            const barH = 5;
+            const r = barH / 2;
+            const cy = h / 2;
+            const lvl = Math.max(0, Math.min(1, this._osdLevel || 0));
+            cr.setLineCap(1);
+            cr.setLineWidth(barH);
+            cr.setSourceRGBA(1, 1, 1, 0.22);
+            cr.moveTo(r, cy);
+            cr.lineTo(Math.max(r, w - r), cy);
+            cr.stroke();
+            if (lvl > 0.01) {
+                cr.setSourceRGBA(0.96, 0.96, 0.97, 0.98);
+                cr.moveTo(r, cy);
+                cr.lineTo(Math.max(r, Math.min(w - r, w * lvl - r)), cy);
+                cr.stroke();
+            }
+            cr.$dispose();
+        });
+        this._compactOsdLabel = new St.Label({
+            text: '',
+            style_class: 'ilot-compact-osd-label',
+            y_align: Clutter.ActorAlign.CENTER,
+            visible: false,
+        });
+
+        this._compactRecDot = new St.Widget({
+            style_class: 'ilot-rec-dot',
+            y_align: Clutter.ActorAlign.CENTER,
+            visible: false,
+        });
+        this._compactRecLabel = new St.Label({
+            text: '00:00',
+            style_class: 'ilot-compact-rec-label',
+            y_align: Clutter.ActorAlign.CENTER,
+            visible: false,
+        });
+
+        this._compactToastIcon = new St.Icon({
+            icon_name: 'audio-headphones-symbolic',
+            icon_size: 13,
+            style_class: 'ilot-toast-icon-bt',
+            y_align: Clutter.ActorAlign.CENTER,
+            visible: false,
+        });
+        this._compactToastLabel = new St.Label({
+            text: '',
+            style_class: 'ilot-toast-label',
+            x_expand: true,
+            y_align: Clutter.ActorAlign.CENTER,
+            visible: false,
+        });
+        this._compactToastLabel.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+        this._compactToastSub = new St.Label({
+            text: '',
+            style_class: 'ilot-toast-sub',
+            y_align: Clutter.ActorAlign.CENTER,
+            visible: false,
+        });
+
+        this._privacyMicDot = new St.Widget({
+            style_class: 'ilot-privacy-dot-mic',
+            y_align: Clutter.ActorAlign.CENTER,
+            visible: false,
+        });
+        this._privacyCamDot = new St.Widget({
+            style_class: 'ilot-privacy-dot-cam',
+            y_align: Clutter.ActorAlign.CENTER,
+            visible: false,
+        });
+
+        this._compactRow.add_child(this._compactOsdIcon);
+        this._compactRow.add_child(this._compactOsdBar);
+        this._compactRow.add_child(this._compactOsdLabel);
+        this._compactRow.add_child(this._compactToastIcon);
+        this._compactRow.add_child(this._compactToastLabel);
+        this._compactRow.add_child(this._compactToastSub);
+        this._compactRow.add_child(this._compactRecDot);
         this._compactRow.add_child(this._compactNotifIcon);
         this._compactRow.add_child(this._compactNotifLabel);
         this._compactRow.add_child(this._idleLens);
@@ -1024,7 +1366,10 @@ export default class IlotExtension extends Extension {
         this._compactRow.add_child(this._compactTitle);
         this._compactRow.add_child(this._compactClock);
         this._compactRow.add_child(this._compactTimer);
+        this._compactRow.add_child(this._compactRecLabel);
         this._compactRow.add_child(this._compactWaveBox);
+        this._compactRow.add_child(this._privacyMicDot);
+        this._compactRow.add_child(this._privacyCamDot);
         this._compactRow.add_child(this._compactNotifDot);
 
         this._compactTrigger = new St.Button({
@@ -1042,6 +1387,51 @@ export default class IlotExtension extends Extension {
             this._compactTrigger.connect('clicked', () => this._setExpanded(true)),
         ]);
         this._capsule.add_child(this._compactTrigger);
+
+        // Support glisser-déposer (Nautilus URIs) vers l'étagère de fichiers
+        this._capsule._delegate = {
+            handleDragOver: (_source, actor, _x, _y, _time) => {
+                if (!this._getBool('enable-shelf', DEFAULT_ENABLE_SHELF))
+                    return DND.DragMotionResult.NO_DROP;
+                const uris = this._extractUrisFromDrop(_source, actor);
+                if (uris.length > 0) {
+                    this._capsule.add_style_class_name('ilot-capsule-drop');
+                    return DND.DragMotionResult.COPY_DROP;
+                }
+                return DND.DragMotionResult.NO_DROP;
+            },
+            acceptDrop: (source, actor, _x, _y, _time) => {
+                this._capsule.remove_style_class_name('ilot-capsule-drop');
+                if (!this._getBool('enable-shelf', DEFAULT_ENABLE_SHELF))
+                    return false;
+                const uris = this._extractUrisFromDrop(source, actor);
+                if (uris.length === 0) return false;
+                for (const uri of uris)
+                    this._addShelfItem(uri);
+                this._setActiveTab('shelf');
+                this._setExpanded(true);
+                return true;
+            },
+        };
+
+        // Molette de souris sur l'îlot pour régler le volume système (wpctl)
+        this._signals.push([
+            this._capsule,
+            this._capsule.connect('scroll-event', (_actor, event) => {
+                if (!this._getBool('enable-osd', DEFAULT_ENABLE_OSD))
+                    return Clutter.EVENT_PROPAGATE;
+                const dir = event.get_scroll_direction();
+                if (dir === Clutter.ScrollDirection.UP) {
+                    this._adjustVolume(true);
+                    return Clutter.EVENT_STOP;
+                }
+                if (dir === Clutter.ScrollDirection.DOWN) {
+                    this._adjustVolume(false);
+                    return Clutter.EVENT_STOP;
+                }
+                return Clutter.EVENT_PROPAGATE;
+            }),
+        ]);
 
         // ── Contenu déplié pur Apple — ZERO barre d'onglets en haut ─────
         this._drawer = new St.BoxLayout({
@@ -1065,6 +1455,10 @@ export default class IlotExtension extends Extension {
         }
         this._views.notification = this._buildNotifView();
         this._drawer.add_child(this._views.notification);
+        this._views.shelf = this._buildShelfView();
+        this._drawer.add_child(this._views.shelf);
+        this._views.calendar = this._buildCalendarView();
+        this._drawer.add_child(this._views.calendar);
 
         // Ouverture au survol via notify::hover
         this._signals.push([
@@ -1210,8 +1604,28 @@ export default class IlotExtension extends Extension {
             style_class: 'ilot-progress-area',
             x_expand: true,
             y_align: Clutter.ActorAlign.CENTER,
-            height: 12,
+            height: 14,
+            reactive: true,
         });
+        this._signals.push([
+            this._progressBar,
+            this._progressBar.connect('button-press-event', (area, event) => {
+                if (this._trackLengthUs <= 0) return Clutter.EVENT_PROPAGATE;
+                try {
+                    const [ex] = event.get_coords();
+                    const [ax] = area.get_transformed_position();
+                    const [aw] = area.get_transformed_size();
+                    if (aw > 0) {
+                        const ratio = Math.max(0, Math.min(1, (ex - ax) / aw));
+                        this._seekToRatio(ratio);
+                        return Clutter.EVENT_STOP;
+                    }
+                } catch (_e) {
+                    // Ignore
+                }
+                return Clutter.EVENT_PROPAGATE;
+            }),
+        ]);
         this._progressBar.connect('repaint', area => {
             const cr = area.get_context();
             const [w, h] = area.get_surface_size();
@@ -1229,9 +1643,13 @@ export default class IlotExtension extends Extension {
             cr.lineTo(Math.max(r, w - r), cy);
             cr.stroke();
 
-            // Remplissage clair sans bouton rond
+            // Remplissage teinté subtilement par la pochette si activé
             if (fillW > barH) {
-                cr.setSourceRGBA(0.90, 0.90, 0.92, 0.96);
+                const adaptive = this._albumRgb && this._getBool('enable-adaptive-color', DEFAULT_ADAPTIVE_COLOR);
+                if (adaptive)
+                    cr.setSourceRGBA(this._albumRgb[0], this._albumRgb[1], this._albumRgb[2], 0.96);
+                else
+                    cr.setSourceRGBA(0.90, 0.90, 0.92, 0.96);
                 cr.moveTo(r, cy);
                 cr.lineTo(Math.min(w - r, Math.max(r, fillW - r)), cy);
                 cr.stroke();
@@ -1304,6 +1722,16 @@ export default class IlotExtension extends Extension {
 
         const rightSpacer = new St.Widget({ x_expand: true });
 
+        const toOutputBtn = this._makeIconButton('audio-speakers-symbolic', 14, 'ilot-switch-btn', () => {
+            this._outsideTicks = 0;
+            this._openAudioOutputMenu();
+        });
+
+        const toCalBtn = this._makeIconButton('x-office-calendar-symbolic', 14, 'ilot-switch-btn', () => {
+            this._outsideTicks = 0;
+            this._setActiveTab('calendar');
+        });
+
         const toTimerBtn = ENABLED_TABS.includes('timer')
             ? this._makeIconButton('alarm-symbolic', 15, 'ilot-switch-btn', () => {
                 this._outsideTicks = 0;
@@ -1312,9 +1740,11 @@ export default class IlotExtension extends Extension {
             : new St.Widget({ width: 30 });
 
         bottomRow.add_child(closeBtn);
+        bottomRow.add_child(toCalBtn);
         bottomRow.add_child(leftSpacer);
         bottomRow.add_child(transportCenter);
         bottomRow.add_child(rightSpacer);
+        bottomRow.add_child(toOutputBtn);
         bottomRow.add_child(toTimerBtn);
         view.add_child(bottomRow);
 
@@ -1372,12 +1802,27 @@ export default class IlotExtension extends Extension {
             text: this._formatSeconds(this._timerRemainingSec),
             style_class: 'ilot-timer-digits',
         });
+        const pomoRow = new St.BoxLayout({
+            ${boxHorizontal},
+            style_class: 'ilot-pomo-row',
+            y_align: Clutter.ActorAlign.CENTER,
+        });
         this._timerSub = new St.Label({
             text: 'Prêt',
             style_class: 'ilot-timer-sub',
         });
+        this._pomoDots = [];
+        for (let i = 0; i < 4; i++) {
+            const dot = new St.Widget({
+                style_class: i === 0 ? 'ilot-pomo-dot ilot-pomo-dot-active' : 'ilot-pomo-dot',
+                y_align: Clutter.ActorAlign.CENTER,
+            });
+            this._pomoDots.push(dot);
+            pomoRow.add_child(dot);
+        }
+        pomoRow.add_child(this._timerSub);
         textCol.add_child(this._timerDigits);
-        textCol.add_child(this._timerSub);
+        textCol.add_child(pomoRow);
 
         this._timerPlayIcon = new St.Icon({
             icon_name: 'media-playback-start-symbolic',
@@ -1454,6 +1899,22 @@ export default class IlotExtension extends Extension {
 
         const rightSpacer = new St.Widget({ x_expand: true });
 
+        const pomoToggleBtn = new St.Button({
+            label: 'Focus 25m',
+            style_class: 'ilot-preset-btn',
+            reactive: true,
+            track_hover: true,
+            can_focus: true,
+        });
+        this._pomoToggleBtn = pomoToggleBtn;
+        this._signals.push([
+            pomoToggleBtn,
+            pomoToggleBtn.connect('clicked', () => {
+                this._outsideTicks = 0;
+                this._togglePomodoroMode();
+            }),
+        ]);
+
         const toMediaBtn = ENABLED_TABS.includes('media')
             ? this._makeIconButton('audio-x-generic-symbolic', 15, 'ilot-switch-btn', () => {
                 this._outsideTicks = 0;
@@ -1464,6 +1925,7 @@ export default class IlotExtension extends Extension {
         bottomRow.add_child(closeBtn);
         bottomRow.add_child(leftSpacer);
         bottomRow.add_child(presetsRow);
+        bottomRow.add_child(pomoToggleBtn);
         bottomRow.add_child(rightSpacer);
         bottomRow.add_child(toMediaBtn);
         view.add_child(bottomRow);
@@ -1502,11 +1964,25 @@ export default class IlotExtension extends Extension {
             y_align: Clutter.ActorAlign.CENTER,
         });
 
+        const headerRow = new St.BoxLayout({
+            ${boxHorizontal},
+            style_class: 'ilot-notif-header-row',
+            x_expand: true,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
         this._notifAppLabel = new St.Label({
             text: 'Notification',
             style_class: 'ilot-notif-app',
+            x_expand: true,
         });
         this._notifAppLabel.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+        this._notifCountLabel = new St.Label({
+            text: '0 / 0',
+            style_class: 'ilot-notif-count',
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        headerRow.add_child(this._notifAppLabel);
+        headerRow.add_child(this._notifCountLabel);
 
         this._notifTitleLabel = new St.Label({
             text: 'Aucune notification',
@@ -1521,7 +1997,7 @@ export default class IlotExtension extends Extension {
         this._notifBodyLabel.clutter_text.line_wrap = true;
         this._notifBodyLabel.clutter_text.ellipsize = Pango.EllipsizeMode.END;
 
-        textCol.add_child(this._notifAppLabel);
+        textCol.add_child(headerRow);
         textCol.add_child(this._notifTitleLabel);
         textCol.add_child(this._notifBodyLabel);
 
@@ -1540,7 +2016,31 @@ export default class IlotExtension extends Extension {
             this._setExpanded(false);
         });
 
+        const prevNotifBtn = this._makeIconButton('go-previous-symbolic', 13, 'ilot-mini-btn', () => {
+            this._outsideTicks = 0;
+            this._stepNotif(-1);
+        });
+        const nextNotifBtn = this._makeIconButton('go-next-symbolic', 13, 'ilot-mini-btn', () => {
+            this._outsideTicks = 0;
+            this._stepNotif(1);
+        });
+
         const leftSpacer = new St.Widget({ x_expand: true });
+
+        const openNotifBtn = new St.Button({
+            label: 'Ouvrir',
+            style_class: 'ilot-preset-btn',
+            reactive: true,
+            track_hover: true,
+            can_focus: true,
+        });
+        this._signals.push([
+            openNotifBtn,
+            openNotifBtn.connect('clicked', () => {
+                this._outsideTicks = 0;
+                this._openCurrentNotification();
+            }),
+        ]);
 
         const clearBtn = new St.Button({
             label: 'Effacer',
@@ -1568,9 +2068,199 @@ export default class IlotExtension extends Extension {
             : new St.Widget({ width: 30 });
 
         bottomRow.add_child(closeBtn);
+        bottomRow.add_child(prevNotifBtn);
+        bottomRow.add_child(nextNotifBtn);
         bottomRow.add_child(leftSpacer);
+        bottomRow.add_child(openNotifBtn);
         bottomRow.add_child(clearBtn);
         bottomRow.add_child(rightSpacer);
+        bottomRow.add_child(toMediaBtn);
+        view.add_child(bottomRow);
+
+        return view;
+    }
+
+    _buildShelfView() {
+        const view = new St.BoxLayout({
+            ${boxVertical},
+            style_class: 'ilot-view',
+            x_expand: true,
+        });
+
+        this._shelfList = new St.BoxLayout({
+            ${boxVertical},
+            style_class: 'ilot-shelf-list',
+            x_expand: true,
+        });
+        view.add_child(this._shelfList);
+
+        const bottomRow = new St.BoxLayout({
+            ${boxHorizontal},
+            style_class: 'ilot-bottom-row',
+            x_expand: true,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+
+        const closeBtn = this._makeIconButton('window-close-symbolic', 13, 'ilot-subtle-btn', () => {
+            this._setExpanded(false);
+        });
+        const leftSpacer = new St.Widget({ x_expand: true });
+
+        const pasteBtn = new St.Button({
+            label: 'Coller',
+            style_class: 'ilot-preset-btn',
+            reactive: true,
+            track_hover: true,
+            can_focus: true,
+        });
+        this._signals.push([
+            pasteBtn,
+            pasteBtn.connect('clicked', () => {
+                this._outsideTicks = 0;
+                this._pasteToShelf();
+            }),
+        ]);
+
+        const clearShelfBtn = new St.Button({
+            label: 'Vider',
+            style_class: 'ilot-preset-btn',
+            reactive: true,
+            track_hover: true,
+            can_focus: true,
+        });
+        this._signals.push([
+            clearShelfBtn,
+            clearShelfBtn.connect('clicked', () => {
+                this._outsideTicks = 0;
+                this._shelfItems = [];
+                this._saveShelf();
+                this._renderShelf();
+            }),
+        ]);
+
+        const rightSpacer = new St.Widget({ x_expand: true });
+        const toMediaBtn = this._makeIconButton('audio-x-generic-symbolic', 15, 'ilot-switch-btn', () => {
+            this._outsideTicks = 0;
+            this._setActiveTab('media');
+        });
+
+        bottomRow.add_child(closeBtn);
+        bottomRow.add_child(leftSpacer);
+        bottomRow.add_child(pasteBtn);
+        bottomRow.add_child(clearShelfBtn);
+        bottomRow.add_child(rightSpacer);
+        bottomRow.add_child(toMediaBtn);
+        view.add_child(bottomRow);
+
+        this._renderShelf();
+        return view;
+    }
+
+    _buildCalendarView() {
+        const view = new St.BoxLayout({
+            ${boxVertical},
+            style_class: 'ilot-view',
+            x_expand: true,
+        });
+
+        this._calTimeLabel = new St.Label({
+            text: this._formatNow(),
+            style_class: 'ilot-cal-time',
+        });
+        this._calDateLabel = new St.Label({
+            text: this._formatFrenchDate(),
+            style_class: 'ilot-cal-date',
+        });
+        view.add_child(this._calTimeLabel);
+        view.add_child(this._calDateLabel);
+
+        const actionsRow = new St.BoxLayout({
+            ${boxHorizontal},
+            style_class: 'ilot-actions-row',
+            x_expand: true,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+
+        const calBtn = new St.Button({
+            label: 'Ouvrir l’agenda GNOME',
+            style_class: 'ilot-preset-btn',
+            reactive: true,
+            track_hover: true,
+            can_focus: true,
+        });
+        this._signals.push([
+            calBtn,
+            calBtn.connect('clicked', () => {
+                this._outsideTicks = 0;
+                try {
+                    if (typeof Main.panel.toggleCalendar === 'function')
+                        Main.panel.toggleCalendar();
+                    else
+                        Main.panel.statusArea?.dateMenu?.menu?.toggle?.();
+                } catch (_e) {
+                    // Ignore
+                }
+            }),
+        ]);
+
+        const micBtn = new St.Button({
+            label: 'Micro',
+            style_class: 'ilot-preset-btn',
+            reactive: true,
+            track_hover: true,
+            can_focus: true,
+        });
+        this._signals.push([
+            micBtn,
+            micBtn.connect('clicked', () => {
+                this._outsideTicks = 0;
+                this._toggleMicMute();
+            }),
+        ]);
+
+        const stopRecBtn = new St.Button({
+            label: 'Stop capture',
+            style_class: 'ilot-preset-btn',
+            reactive: true,
+            track_hover: true,
+            can_focus: true,
+            visible: false,
+        });
+        this._stopRecBtn = stopRecBtn;
+        this._signals.push([
+            stopRecBtn,
+            stopRecBtn.connect('clicked', () => {
+                this._outsideTicks = 0;
+                this._stopScreencast();
+            }),
+        ]);
+
+        actionsRow.add_child(calBtn);
+        actionsRow.add_child(micBtn);
+        actionsRow.add_child(stopRecBtn);
+        view.add_child(actionsRow);
+
+        const bottomRow = new St.BoxLayout({
+            ${boxHorizontal},
+            style_class: 'ilot-bottom-row',
+            x_expand: true,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        const closeBtn = this._makeIconButton('window-close-symbolic', 13, 'ilot-subtle-btn', () => {
+            this._setExpanded(false);
+        });
+        const leftSpacer = new St.Widget({ x_expand: true });
+        const shelfBtn = this._makeIconButton('folder-download-symbolic', 14, 'ilot-switch-btn', () => {
+            this._outsideTicks = 0;
+            this._setActiveTab('shelf');
+        });
+        const toMediaBtn = this._makeIconButton('audio-x-generic-symbolic', 15, 'ilot-switch-btn', () => {
+            this._outsideTicks = 0;
+            this._setActiveTab('media');
+        });
+        bottomRow.add_child(closeBtn);
+        bottomRow.add_child(leftSpacer);
+        bottomRow.add_child(shelfBtn);
         bottomRow.add_child(toMediaBtn);
         view.add_child(bottomRow);
 
@@ -1613,6 +2303,12 @@ export default class IlotExtension extends Extension {
             if (this._progressBar) this._progressBar.queue_repaint();
         }
         if (tabId === 'timer' && this._timerRing) this._timerRing.queue_repaint();
+        if (tabId === 'shelf') this._renderShelf();
+        if (tabId === 'calendar') {
+            if (this._calTimeLabel) this._calTimeLabel.set_text(this._formatNow());
+            if (this._calDateLabel) this._calDateLabel.set_text(this._formatFrenchDate());
+            if (this._stopRecBtn) this._stopRecBtn.visible = this._screencastActive;
+        }
     }
 
     _getCompactHeight() {
@@ -1647,14 +2343,25 @@ export default class IlotExtension extends Extension {
         }
         this._compactTrigger.show();
 
-        const hasMedia = this._mprisBusName !== null && this._isPlaying;
+        const hasMedia = this._mprisBusName !== null && this._trackTitle !== '';
         const idleMode = this._getString('idle-content', DEFAULT_IDLE_CONTENT);
         const mediaInd = this._getString('media-indicator', DEFAULT_MEDIA_INDICATOR);
         const showTitle = this._getBool('compact-show-title', DEFAULT_COMPACT_SHOW_TITLE);
+        const showPrivacy = this._getBool('enable-privacy-bt', DEFAULT_PRIVACY_BT);
 
+        this._compactOsdIcon.hide();
+        this._compactOsdBar.hide();
+        this._compactOsdLabel.hide();
+        this._compactToastIcon.hide();
+        this._compactToastLabel.hide();
+        this._compactToastSub.hide();
+        this._compactRecDot.hide();
+        this._compactRecLabel.hide();
         this._compactNotifIcon.hide();
         this._compactNotifLabel.hide();
         this._compactNotifDot.hide();
+        this._privacyMicDot.hide();
+        this._privacyCamDot.hide();
         this._idleLens.hide();
         this._compactSpacer.hide();
         this._idleWaveBox.hide();
@@ -1665,12 +2372,42 @@ export default class IlotExtension extends Extension {
         this._compactTimer.hide();
         this._compactWaveBox.hide();
 
-        if (this._notifBannerActive && this._activeNotif) {
+        if (this._osdActive) {
+            this._compactRow.x_align = Clutter.ActorAlign.FILL;
+            this._compactOsdIcon.icon_name = this._osdIcon;
+            this._compactOsdIcon.show();
+            this._compactOsdBar.show();
+            this._compactOsdBar.queue_repaint();
+            this._compactOsdLabel.set_text(Math.round(this._osdLevel * 100) + '%');
+            this._compactOsdLabel.show();
+        } else if (this._toastActive) {
+            this._compactRow.x_align = Clutter.ActorAlign.FILL;
+            this._compactToastIcon.icon_name = this._toastIcon;
+            this._compactToastIcon.style_class =
+                this._toastKind === 'warn'
+                    ? 'ilot-toast-icon-warn'
+                    : this._toastKind === 'charge'
+                        ? 'ilot-toast-icon'
+                        : 'ilot-toast-icon-bt';
+            this._compactToastIcon.show();
+            this._compactToastLabel.set_text(this._toastLabel);
+            this._compactToastLabel.show();
+            if (this._toastSub) {
+                this._compactToastSub.set_text(this._toastSub);
+                this._compactToastSub.show();
+            }
+        } else if (this._notifBannerActive && this._activeNotif) {
             this._compactRow.x_align = Clutter.ActorAlign.FILL;
             this._compactNotifIcon.show();
             this._compactNotifLabel.set_text(this._activeNotif.title);
             this._compactNotifLabel.show();
             this._compactNotifDot.show();
+        } else if (this._screencastActive && this._getBool('enable-live-activities', DEFAULT_LIVE_ACTIVITIES)) {
+            this._compactRow.x_align = Clutter.ActorAlign.FILL;
+            this._compactRecDot.show();
+            this._compactSpacer.show();
+            this._compactRecLabel.set_text(this._formatSeconds(this._screencastSec));
+            this._compactRecLabel.show();
         } else if (this._timerRunning) {
             this._compactRow.x_align = Clutter.ActorAlign.CENTER;
             this._compactTimer.set_text(this._formatSeconds(this._timerRemainingSec));
@@ -1717,6 +2454,11 @@ export default class IlotExtension extends Extension {
                 if (this._notifUnread) this._compactNotifDot.show();
             }
         }
+
+        if (showPrivacy && !this._osdActive && !this._toastActive) {
+            if (this._micActive) this._privacyMicDot.show();
+            if (this._camActive) this._privacyCamDot.show();
+        }
     }
 
     _getTargetGeometry(open) {
@@ -1725,7 +2467,8 @@ export default class IlotExtension extends Extension {
         const expandedWidth = Math.max(360, this._getInt('expanded-width', DEFAULT_EXPANDED_WIDTH));
         const hOffset = this._getInt('horizontal-offset', DEFAULT_HORIZONTAL_OFFSET);
         const earSize = IS_NOTCH_MODE ? this._getInt('ear-size', EAR_SIZE) : 0;
-        const alertWidth = this._notifBannerActive && this._activeNotif ? Math.max(compactWidth, 232) : compactWidth;
+        const wideAlert = this._osdActive || this._toastActive || (this._notifBannerActive && this._activeNotif);
+        const alertWidth = wideAlert ? Math.max(compactWidth, 232) : compactWidth;
         const capsuleWidth = open ? expandedWidth : alertWidth;
         const totalWidth = capsuleWidth + earSize * 2;
         const panelH = Main.layoutManager.panelBox?.height || 0;
@@ -1844,11 +2587,32 @@ export default class IlotExtension extends Extension {
         this._updateTimerUi();
     }
 
+    _togglePomodoroMode() {
+        this._pomoMode = this._pomoMode === 'focus' ? 'break' : 'focus';
+        const sec = this._pomoMode === 'focus' ? 1500 : 300;
+        this._startTimerPreset(sec);
+        if (this._pomoToggleBtn)
+            this._pomoToggleBtn.set_label(this._pomoMode === 'focus' ? 'Focus 25m' : 'Pause 5m');
+    }
+
     _updateTimerUi() {
         if (this._timerDigits)
             this._timerDigits.set_text(this._formatSeconds(this._timerRemainingSec));
-        if (this._timerSub)
-            this._timerSub.set_text(this._timerRunning ? 'Décompte en cours' : 'En pause');
+        if (this._timerSub) {
+            const modeText = this._pomoMode === 'break' ? 'Pause' : 'Focus';
+            const prefix = this._getBool('enable-live-activities', DEFAULT_LIVE_ACTIVITIES)
+                ? modeText + ' ' + this._pomoSession + '/4 · '
+                : '';
+            this._timerSub.set_text(prefix + (this._timerRunning ? 'En cours' : 'En pause'));
+        }
+        if (this._pomoDots) {
+            for (let i = 0; i < this._pomoDots.length; i++) {
+                if (i < this._pomoSession)
+                    this._pomoDots[i].add_style_class_name('ilot-pomo-dot-active');
+                else
+                    this._pomoDots[i].remove_style_class_name('ilot-pomo-dot-active');
+            }
+        }
         if (this._timerPlayIcon) {
             this._timerPlayIcon.icon_name = this._timerRunning
                 ? 'media-playback-pause-symbolic'
@@ -1894,10 +2658,36 @@ export default class IlotExtension extends Extension {
         return String(h).padStart(2, '0') + ':' + m + (showSec ? ':' + s : '');
     }
 
+    _formatFrenchDate() {
+        try {
+            const out = GLib.DateTime.new_now_local().format('%A %e %B %Y');
+            if (out) return out.charAt(0).toUpperCase() + out.slice(1);
+        } catch (_e) {
+            // Repli JS
+        }
+        return new Date().toLocaleDateString('fr-FR', {
+            weekday: 'long',
+            day: 'numeric',
+            month: 'long',
+            year: 'numeric',
+        });
+    }
+
     _startMainLoop() {
         const id = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 1, () => {
+            const nowStr = this._formatNow();
             if (this._compactClock)
-                this._compactClock.set_text(this._formatNow());
+                this._compactClock.set_text(nowStr);
+            if (this._calTimeLabel && this._expanded && this._activeTab === 'calendar')
+                this._calTimeLabel.set_text(nowStr);
+
+            if (this._screencastActive) {
+                this._screencastSec += 1;
+                if (!this._expanded && this._compactRecLabel)
+                    this._compactRecLabel.set_text(this._formatSeconds(this._screencastSec));
+            }
+
+            this._pollPrivacyIndicators();
 
             if (this._isPlaying && this._trackLengthUs > 0) {
                 this._trackPositionUs = Math.min(
@@ -1912,6 +2702,19 @@ export default class IlotExtension extends Extension {
                 this._updateTimerUi();
                 if (this._timerRemainingSec === 0) {
                     this._timerRunning = false;
+                    if (this._getBool('enable-live-activities', DEFAULT_LIVE_ACTIVITIES)) {
+                        if (this._pomoMode === 'focus') {
+                            this._pomoMode = 'break';
+                            this._timerDurationSec = 300;
+                        } else {
+                            this._pomoMode = 'focus';
+                            this._pomoSession = (this._pomoSession % 4) + 1;
+                            this._timerDurationSec = 1500;
+                        }
+                        this._timerRemainingSec = this._timerDurationSec;
+                        if (this._pomoToggleBtn)
+                            this._pomoToggleBtn.set_label(this._pomoMode === 'focus' ? 'Focus 25m' : 'Pause 5m');
+                    }
                     this._updateTimerUi();
                     Main.notify('Îlot — Minuteur terminé', 'Votre décompte est arrivé à échéance.');
                 }
@@ -2117,7 +2920,12 @@ export default class IlotExtension extends Extension {
         if (title.startsWith('Îlot —')) return;
         const body = String(notification?.body || notification?.bannerBodyText || '');
 
-        this._activeNotif = { app, title, body };
+        const entry = { app, title, body, source, notification };
+        this._notifHistory.unshift(entry);
+        if (this._notifHistory.length > MAX_NOTIF_HISTORY)
+            this._notifHistory.length = MAX_NOTIF_HISTORY;
+        this._notifIndex = 0;
+        this._activeNotif = entry;
         this._notifUnread = true;
         this._notifBannerActive = true;
         this._updateNotifUi();
@@ -2141,8 +2949,37 @@ export default class IlotExtension extends Extension {
         });
     }
 
+    _stepNotif(delta) {
+        if (this._notifHistory.length === 0) return;
+        this._notifIndex = (this._notifIndex + delta + this._notifHistory.length) % this._notifHistory.length;
+        this._activeNotif = this._notifHistory[this._notifIndex];
+        this._updateNotifUi();
+    }
+
+    _openCurrentNotification() {
+        const entry = this._activeNotif;
+        if (!entry) return;
+        try {
+            if (typeof entry.notification?.activate === 'function')
+                entry.notification.activate();
+            else if (typeof entry.source?.open === 'function')
+                entry.source.open();
+        } catch (_e) {
+            // Ignore
+        }
+        this._clearNotification();
+    }
+
     _updateNotifUi() {
-        if (!this._activeNotif) return;
+        const count = this._notifHistory.length;
+        if (this._notifCountLabel)
+            this._notifCountLabel.set_text(count > 0 ? (this._notifIndex + 1) + ' / ' + count : '0 / 0');
+        if (!this._activeNotif) {
+            if (this._notifAppLabel) this._notifAppLabel.set_text('Notification');
+            if (this._notifTitleLabel) this._notifTitleLabel.set_text('Aucune notification');
+            if (this._notifBodyLabel) this._notifBodyLabel.set_text('');
+            return;
+        }
         if (this._notifAppLabel) this._notifAppLabel.set_text(this._activeNotif.app);
         if (this._notifTitleLabel) this._notifTitleLabel.set_text(this._activeNotif.title);
         if (this._notifBodyLabel) {
@@ -2152,15 +2989,431 @@ export default class IlotExtension extends Extension {
 
     _clearNotification() {
         this._clearNotifTimer();
-        this._notifUnread = false;
+        if (this._notifHistory.length > 0) {
+            this._notifHistory.splice(this._notifIndex, 1);
+            if (this._notifIndex >= this._notifHistory.length)
+                this._notifIndex = Math.max(0, this._notifHistory.length - 1);
+        }
+        this._activeNotif = this._notifHistory[this._notifIndex] || null;
+        this._notifUnread = this._notifHistory.length > 0;
         this._notifBannerActive = false;
-        this._activeNotif = null;
+        this._updateNotifUi();
         this._syncCompactContent();
-        if (this._expanded) {
+        if (this._expanded && !this._activeNotif) {
             const fallbackTab = this._pickInitialTab();
             this._setActiveTab(fallbackTab);
-        } else {
+        } else if (!this._expanded) {
             this._reposition(true);
+        }
+    }
+
+    // ── v12 : OSD Volume & Luminosité + molette ──────────────────────────
+    _initOsdWrapper() {
+        if (!Main.osdWindowManager) return;
+        try {
+            if (typeof Main.osdWindowManager.show === 'function' && !this._origOsdShow) {
+                this._origOsdShow = Main.osdWindowManager.show.bind(Main.osdWindowManager);
+                Main.osdWindowManager.show = (monitorIndex, icon, label, level, maxLevel) => {
+                    if (
+                        this._getBool('enable-osd', DEFAULT_ENABLE_OSD) &&
+                        level !== undefined &&
+                        level !== null
+                    ) {
+                        const iconName = icon?.to_string?.() || 'audio-volume-high-symbolic';
+                        const ratio = maxLevel ? level / maxLevel : level;
+                        this._showOsd(iconName, ratio);
+                        return;
+                    }
+                    return this._origOsdShow(monitorIndex, icon, label, level, maxLevel);
+                };
+            }
+            if (typeof Main.osdWindowManager.showOne === 'function' && !this._origOsdShowOne) {
+                this._origOsdShowOne = Main.osdWindowManager.showOne.bind(Main.osdWindowManager);
+                Main.osdWindowManager.showOne = (monitorIndex, icon, label, level, maxLevel) => {
+                    if (
+                        this._getBool('enable-osd', DEFAULT_ENABLE_OSD) &&
+                        level !== undefined &&
+                        level !== null
+                    ) {
+                        const iconName = icon?.to_string?.() || 'display-brightness-symbolic';
+                        const ratio = maxLevel ? level / maxLevel : level;
+                        this._showOsd(iconName, ratio);
+                        return;
+                    }
+                    return this._origOsdShowOne(monitorIndex, icon, label, level, maxLevel);
+                };
+            }
+        } catch (_e) {
+            // Repli silencieux sur l'OSD natif
+        }
+    }
+
+    _showOsd(iconName, level) {
+        this._osdIcon = iconName || 'audio-volume-high-symbolic';
+        this._osdLevel = Math.max(0, Math.min(1, Number(level) || 0));
+        this._osdActive = true;
+        if (this._osdTimerId) {
+            GLib.Source.remove(this._osdTimerId);
+            this._osdTimerId = null;
+        }
+        if (!this._expanded) {
+            this._syncCompactContent();
+            this._reposition(true);
+        }
+        this._osdTimerId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 2000, () => {
+            this._osdTimerId = null;
+            this._osdActive = false;
+            if (!this._expanded) {
+                this._syncCompactContent();
+                this._reposition(true);
+            }
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    _adjustVolume(up) {
+        try {
+            Gio.Subprocess.new(
+                ['wpctl', 'set-volume', '-l', '1.0', '@DEFAULT_AUDIO_SINK@', up ? '5%+' : '5%-'],
+                Gio.SubprocessFlags.NONE
+            );
+            this._osdLevel = Math.max(0, Math.min(1, this._osdLevel + (up ? 0.05 : -0.05)));
+            this._showOsd(up ? 'audio-volume-high-symbolic' : 'audio-volume-medium-symbolic', this._osdLevel);
+        } catch (_e) {
+            // wpctl indisponible
+        }
+    }
+
+    _toggleMicMute() {
+        try {
+            Gio.Subprocess.new(
+                ['wpctl', 'set-mute', '@DEFAULT_AUDIO_SOURCE@', 'toggle'],
+                Gio.SubprocessFlags.NONE
+            );
+            this._showToast('bt', 'microphone-sensitivity-muted-symbolic', 'Micro basculé', '');
+        } catch (_e) {
+            // wpctl indisponible
+        }
+    }
+
+    _openAudioOutputMenu() {
+        try {
+            Main.panel.statusArea.quickSettings?.menu?.open?.();
+        } catch (_e) {
+            // Ignore
+        }
+    }
+
+    // ── v12 : Confidentialité micro/caméra & Bluetooth (AirPods-style) ───
+    _pollPrivacyIndicators() {
+        if (!this._getBool('enable-privacy-bt', DEFAULT_PRIVACY_BT)) return;
+        let mic = false;
+        let cam = false;
+        try {
+            const qs = Main.panel.statusArea?.quickSettings;
+            mic = Boolean(qs?._system?._micIndicator?.visible || qs?._privacy?._micIndicator?.visible);
+            cam = Boolean(qs?._system?._cameraIndicator?.visible || qs?._privacy?._cameraIndicator?.visible);
+        } catch (_e) {
+            // Ignore
+        }
+        if (mic !== this._micActive || cam !== this._camActive) {
+            this._micActive = mic;
+            this._camActive = cam;
+            if (!this._expanded) this._syncCompactContent();
+        }
+    }
+
+    _showToast(kind, iconName, label, sub) {
+        this._toastKind = kind;
+        this._toastIcon = iconName;
+        this._toastLabel = label;
+        this._toastSub = sub || '';
+        this._toastActive = true;
+        if (this._toastTimerId) {
+            GLib.Source.remove(this._toastTimerId);
+            this._toastTimerId = null;
+        }
+        if (!this._expanded) {
+            this._syncCompactContent();
+            this._reposition(true);
+        }
+        this._toastTimerId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 4000, () => {
+            this._toastTimerId = null;
+            this._toastActive = false;
+            if (!this._expanded) {
+                this._syncCompactContent();
+                this._reposition(true);
+            }
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    _initBluetoothListener() {
+        try {
+            this._btSubId = Gio.DBus.system.signal_subscribe(
+                'org.bluez',
+                'org.freedesktop.DBus.Properties',
+                'PropertiesChanged',
+                null,
+                null,
+                Gio.DBusSignalFlags.NONE,
+                (_conn, _sender, objectPath, _iface, _signal, params) => {
+                    if (!this._getBool('enable-privacy-bt', DEFAULT_PRIVACY_BT)) return;
+                    try {
+                        const [changedIface, changedProps] = params.deep_unpack();
+                        if (changedIface !== 'org.bluez.Device1') return;
+                        const connVal = changedProps?.Connected?.unpack?.();
+                        if (connVal === true)
+                            this._readBluezDeviceToast(objectPath);
+                    } catch (_e) {
+                        // Ignore
+                    }
+                }
+            );
+        } catch (_e) {
+            this._btSubId = null;
+        }
+    }
+
+    _readBluezDeviceToast(objectPath) {
+        try {
+            const devProxy = Gio.DBusProxy.new_for_bus_sync(
+                Gio.BusType.SYSTEM,
+                Gio.DBusProxyFlags.NONE,
+                null,
+                'org.bluez',
+                objectPath,
+                'org.freedesktop.DBus.Properties',
+                null
+            );
+            let name = 'Appareil Bluetooth';
+            try {
+                const aliasVar = devProxy.call_sync(
+                    'Get',
+                    GLib.Variant.new('(ss)', ['org.bluez.Device1', 'Alias']),
+                    Gio.DBusCallFlags.NONE,
+                    -1,
+                    null
+                );
+                name = String(aliasVar.get_child_value(0).get_variant().unpack?.() || name);
+            } catch (_e) {
+                // Conserve le nom par défaut
+            }
+            let pctText = '';
+            try {
+                const batVar = devProxy.call_sync(
+                    'Get',
+                    GLib.Variant.new('(ss)', ['org.bluez.Battery1', 'Percentage']),
+                    Gio.DBusCallFlags.NONE,
+                    -1,
+                    null
+                );
+                const pct = batVar.get_child_value(0).get_variant().unpack?.();
+                if (typeof pct === 'number') pctText = pct + '%';
+            } catch (_e) {
+                pctText = '';
+            }
+            this._showToast('bt', 'audio-headphones-symbolic', name, pctText);
+        } catch (_e) {
+            // Ignore
+        }
+    }
+
+    // ── v12 : Activités en direct (Capture écran + Batterie UPower) ──────
+    _initLiveActivities() {
+        // Capture / enregistrement d'écran GNOME
+        try {
+            if (Main.screenshotUI && typeof Main.screenshotUI.connect === 'function') {
+                this._screencastActive = Boolean(Main.screenshotUI.screencast_in_progress);
+                this._screencastSignalId = Main.screenshotUI.connect(
+                    'notify::screencast-in-progress',
+                    () => {
+                        const active = Boolean(Main.screenshotUI.screencast_in_progress);
+                        this._screencastActive = active;
+                        if (active) this._screencastSec = 0;
+                        if (this._stopRecBtn) this._stopRecBtn.visible = active;
+                        this._syncCompactContent();
+                    }
+                );
+            }
+        } catch (_e) {
+            this._screencastSignalId = null;
+        }
+
+        // Batterie UPower DisplayDevice
+        try {
+            this._upowerProxy = Gio.DBusProxy.new_for_bus_sync(
+                Gio.BusType.SYSTEM,
+                Gio.DBusProxyFlags.NONE,
+                null,
+                'org.freedesktop.UPower',
+                '/org/freedesktop/UPower/devices/DisplayDevice',
+                'org.freedesktop.UPower.Device',
+                null
+            );
+            this._upowerSignalId = this._upowerProxy.connect('g-properties-changed', () => {
+                if (!this._getBool('enable-live-activities', DEFAULT_LIVE_ACTIVITIES)) return;
+                this._checkBatteryLiveActivity();
+            });
+            const initState = this._upowerProxy.get_cached_property('State')?.unpack?.();
+            if (typeof initState === 'number') this._lastBatteryState = initState;
+        } catch (_e) {
+            this._upowerProxy = null;
+            this._upowerSignalId = null;
+        }
+    }
+
+    _checkBatteryLiveActivity() {
+        if (!this._upowerProxy) return;
+        try {
+            const state = this._upowerProxy.get_cached_property('State')?.unpack?.();
+            const pct = Math.round(Number(this._upowerProxy.get_cached_property('Percentage')?.unpack?.() || 0));
+            if (state === 1 && this._lastBatteryState !== 1) {
+                this._lowBatteryAlerted = false;
+                this._showToast('charge', 'battery-good-charging-symbolic', 'En charge', pct + '%');
+            } else if (state === 2 && pct > 0 && pct <= 20 && !this._lowBatteryAlerted) {
+                this._lowBatteryAlerted = true;
+                this._showToast('warn', 'battery-caution-symbolic', 'Batterie faible', pct + '%');
+            } else if (pct > 25) {
+                this._lowBatteryAlerted = false;
+            }
+            if (typeof state === 'number') this._lastBatteryState = state;
+        } catch (_e) {
+            // Ignore
+        }
+    }
+
+    _stopScreencast() {
+        try {
+            if (typeof Main.screenshotUI?.stopScreencast === 'function')
+                Main.screenshotUI.stopScreencast();
+        } catch (_e) {
+            // Ignore
+        }
+    }
+
+    // ── v12 : Étagère de fichiers (AirDrop / DropZone) ───────────────────
+    _extractUrisFromDrop(source, actor) {
+        const candidates = [
+            source?._delegate?.uris,
+            source?._delegate?.fileUris,
+            actor?._delegate?.uris,
+            source?.uris,
+        ];
+        for (const c of candidates) {
+            if (Array.isArray(c) && c.length > 0)
+                return c.filter(u => typeof u === 'string' && u.length > 0);
+        }
+        const raw = source?._delegate?.getUri?.() || source?.uri;
+        if (typeof raw === 'string' && raw.length > 0) return [raw];
+        return [];
+    }
+
+    _loadShelf() {
+        try {
+            const [ok, bytes] = GLib.file_get_contents(this._shelfPath);
+            if (!ok) return [];
+            const txt = new TextDecoder().decode(bytes);
+            const arr = JSON.parse(txt);
+            return Array.isArray(arr) ? arr.slice(0, MAX_SHELF_ITEMS) : [];
+        } catch (_e) {
+            return [];
+        }
+    }
+
+    _saveShelf() {
+        try {
+            const dir = GLib.get_user_cache_dir();
+            GLib.mkdir_with_parents(dir, 0o755);
+            GLib.file_set_contents(this._shelfPath, JSON.stringify(this._shelfItems.slice(0, MAX_SHELF_ITEMS)));
+        } catch (_e) {
+            // Ignore
+        }
+    }
+
+    _addShelfItem(uri) {
+        const clean = String(uri || '').trim();
+        if (!clean) return;
+        const name = clean.split('/').filter(Boolean).pop() || clean;
+        this._shelfItems = [
+            { name: decodeURIComponent(name), uri: clean },
+            ...this._shelfItems.filter(it => it.uri !== clean),
+        ].slice(0, MAX_SHELF_ITEMS);
+        this._saveShelf();
+        this._renderShelf();
+    }
+
+    _pasteToShelf() {
+        try {
+            St.Clipboard.get_default().get_text(St.ClipboardType.CLIPBOARD, (_clip, text) => {
+                const t = String(text || '').trim();
+                if (!t) return;
+                const lines = t.split(/\\r?\\n/).map(l => l.trim()).filter(Boolean);
+                for (const line of lines.slice(0, MAX_SHELF_ITEMS))
+                    this._addShelfItem(line);
+            });
+        } catch (_e) {
+            // Ignore
+        }
+    }
+
+    _renderShelf() {
+        if (!this._shelfList) return;
+        this._shelfList.destroy_all_children();
+        if (this._shelfItems.length === 0) {
+            this._shelfList.add_child(new St.Label({
+                text: 'Glissez un fichier ici ou cliquez sur Coller.',
+                style_class: 'ilot-shelf-empty',
+            }));
+            return;
+        }
+        for (const item of this._shelfItems.slice(0, 4)) {
+            const row = new St.BoxLayout({
+                ${boxHorizontal},
+                style_class: 'ilot-shelf-row',
+                x_expand: true,
+                y_align: Clutter.ActorAlign.CENTER,
+            });
+            const nameLbl = new St.Label({
+                text: item.name,
+                style_class: 'ilot-shelf-name',
+                x_expand: true,
+                y_align: Clutter.ActorAlign.CENTER,
+            });
+            nameLbl.clutter_text.ellipsize = Pango.EllipsizeMode.MIDDLE;
+            const openBtn = new St.Button({
+                label: 'Ouvrir',
+                style_class: 'ilot-preset-btn',
+                reactive: true,
+                track_hover: true,
+                can_focus: true,
+            });
+            openBtn.connect('clicked', () => {
+                try {
+                    Gio.AppInfo.launch_default_for_uri(item.uri, null);
+                } catch (_e) {
+                    // Ignore
+                }
+            });
+            const rmBtn = new St.Button({
+                style_class: 'ilot-mini-btn',
+                reactive: true,
+                track_hover: true,
+                can_focus: true,
+                child: new St.Icon({
+                    icon_name: 'edit-delete-symbolic',
+                    icon_size: 12,
+                }),
+            });
+            rmBtn.connect('clicked', () => {
+                this._shelfItems = this._shelfItems.filter(it => it.uri !== item.uri);
+                this._saveShelf();
+                this._renderShelf();
+            });
+            row.add_child(nameLbl);
+            row.add_child(openBtn);
+            row.add_child(rmBtn);
+            this._shelfList.add_child(row);
         }
     }
 
@@ -2234,6 +3487,7 @@ export default class IlotExtension extends Extension {
             const artist = Array.isArray(artists) && artists.length > 0 ? artists[0] : 'MPRIS';
             const lengthUs = Number(map['mpris:length']?.unpack?.() || 0);
             const artUrl = map['mpris:artUrl']?.unpack?.() || '';
+            const trackId = map['mpris:trackid']?.unpack?.() || '';
 
             let posUs = 0;
             try {
@@ -2250,6 +3504,7 @@ export default class IlotExtension extends Extension {
             }
 
             this._trackTitle = title;
+            this._trackId = String(trackId || '');
             this._trackLengthUs = lengthUs;
             this._trackPositionUs = posUs;
 
@@ -2269,6 +3524,45 @@ export default class IlotExtension extends Extension {
         }
     }
 
+    _seekToRatio(ratio) {
+        if (!this._mprisBusName || this._trackLengthUs <= 0) return;
+        const targetUs = Math.round(this._trackLengthUs * ratio);
+        const deltaUs = targetUs - this._trackPositionUs;
+        this._trackPositionUs = targetUs;
+        this._updateMediaProgress();
+        try {
+            if (this._trackId) {
+                Gio.DBus.session.call(
+                    this._mprisBusName,
+                    '/org/mpris/MediaPlayer2',
+                    'org.mpris.MediaPlayer2.Player',
+                    'SetPosition',
+                    GLib.Variant.new('(ox)', [this._trackId, targetUs]),
+                    null,
+                    Gio.DBusCallFlags.NONE,
+                    -1,
+                    null,
+                    null
+                );
+            } else {
+                Gio.DBus.session.call(
+                    this._mprisBusName,
+                    '/org/mpris/MediaPlayer2',
+                    'org.mpris.MediaPlayer2.Player',
+                    'Seek',
+                    GLib.Variant.new('(x)', [deltaUs]),
+                    null,
+                    Gio.DBusCallFlags.NONE,
+                    -1,
+                    null,
+                    null
+                );
+            }
+        } catch (_e) {
+            // Lecteur ne supportant pas le seek
+        }
+    }
+
     _updateMediaProgress() {
         const curSec = Math.floor(this._trackPositionUs / 1_000_000);
         const totSec = Math.floor(this._trackLengthUs / 1_000_000);
@@ -2279,11 +3573,51 @@ export default class IlotExtension extends Extension {
         if (this._progressBar) this._progressBar.queue_repaint();
     }
 
+    async _extractAlbumColor(filePath) {
+        if (!filePath) return;
+        try {
+            const { default: GdkPixbuf } = await import('gi://GdkPixbuf');
+            const pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_scale(filePath, 16, 16, false);
+            const pixels = pixbuf.get_pixels();
+            const nCh = pixbuf.get_n_channels();
+            let bestR = 180, bestG = 170, bestB = 255, bestScore = -1;
+            for (let i = 0; i + 2 < pixels.length; i += nCh) {
+                const r = pixels[i], g = pixels[i + 1], b = pixels[i + 2];
+                const max = Math.max(r, g, b);
+                const min = Math.min(r, g, b);
+                const sat = max > 0 ? (max - min) / max : 0;
+                const score = sat * (max / 255);
+                if (max > 60 && score > bestScore) {
+                    bestScore = score;
+                    bestR = Math.min(255, Math.round(r * 1.15));
+                    bestG = Math.min(255, Math.round(g * 1.15));
+                    bestB = Math.min(255, Math.round(b * 1.15));
+                }
+            }
+            this._albumRgb = [bestR / 255, bestG / 255, bestB / 255];
+            this._applyAdaptiveColors();
+        } catch (_e) {
+            this._albumRgb = null;
+        }
+    }
+
+    _applyAdaptiveColors() {
+        const enabled = this._albumRgb && this._getBool('enable-adaptive-color', DEFAULT_ADAPTIVE_COLOR);
+        const cssColor = enabled
+            ? 'rgb(' + Math.round(this._albumRgb[0] * 255) + ',' + Math.round(this._albumRgb[1] * 255) + ',' + Math.round(this._albumRgb[2] * 255) + ')'
+            : '#b4aaff';
+        const style = 'background-color: ' + cssColor + ';';
+        for (const bar of (this._waveBars || [])) bar.set_style(style);
+        for (const bar of (this._compactWaveBars || [])) bar.set_style(style);
+        if (this._idleLens) this._idleLens.queue_repaint();
+        if (this._progressBar) this._progressBar.queue_repaint();
+    }
+
     _loadAlbumArt(artUrl) {
         if (!artUrl || artUrl === this._currentArtUrl) return;
         this._currentArtUrl = artUrl;
 
-        const applyUri = uri => {
+        const applyUri = (uri, localPath) => {
             const css = 'background-image: url("' + uri.replace(/"/g, '') + '");';
             if (this._albumArt) {
                 this._albumArt.set_child(null);
@@ -2293,10 +3627,13 @@ export default class IlotExtension extends Extension {
                 this._compactArt.set_child(null);
                 this._compactArt.set_style(css);
             }
+            if (localPath && this._getBool('enable-adaptive-color', DEFAULT_ADAPTIVE_COLOR))
+                this._extractAlbumColor(localPath);
         };
 
         if (artUrl.startsWith('file://')) {
-            applyUri(artUrl);
+            const localPath = decodeURIComponent(artUrl.slice(7));
+            applyUri(artUrl, localPath);
             return;
         }
 
@@ -2313,7 +3650,7 @@ export default class IlotExtension extends Extension {
                     (file, res) => {
                         try {
                             file.copy_finish(res);
-                            applyUri('file://' + this._coverTmpPath);
+                            applyUri('file://' + this._coverTmpPath, this._coverTmpPath);
                         } catch (_e) {
                             // Conserve l'icône par défaut
                         }
@@ -2327,9 +3664,12 @@ export default class IlotExtension extends Extension {
 
     _setMediaFallback() {
         this._trackTitle = '';
+        this._trackId = '';
         this._trackLengthUs = 0;
         this._trackPositionUs = 0;
         this._progressRatio = 0;
+        this._albumRgb = null;
+        this._applyAdaptiveColors();
         if (this._mediaTitle) this._mediaTitle.set_text('Aucun média');
         if (this._mediaArtist) this._mediaArtist.set_text('Lancez Spotify, Firefox ou VLC');
         if (this._playIcon) this._playIcon.icon_name = 'media-playback-start-symbolic';
@@ -2370,6 +3710,56 @@ export default class IlotExtension extends Extension {
         this._clearHoverTimer();
         this._stopPointerWatch();
         this._clearNotifTimer();
+
+        if (this._osdTimerId) {
+            GLib.Source.remove(this._osdTimerId);
+            this._osdTimerId = null;
+        }
+        if (this._toastTimerId) {
+            GLib.Source.remove(this._toastTimerId);
+            this._toastTimerId = null;
+        }
+
+        // Restauration propre du wrapper OSD GNOME
+        if (Main.osdWindowManager) {
+            if (this._origOsdShow) {
+                Main.osdWindowManager.show = this._origOsdShow;
+                this._origOsdShow = null;
+            }
+            if (this._origOsdShowOne) {
+                Main.osdWindowManager.showOne = this._origOsdShowOne;
+                this._origOsdShowOne = null;
+            }
+        }
+
+        // Désabonnement Bluetooth D-Bus
+        if (this._btSubId !== null) {
+            try {
+                Gio.DBus.system.signal_unsubscribe(this._btSubId);
+            } catch (_e) {
+                // Ignore
+            }
+            this._btSubId = null;
+        }
+
+        // Déconnexion Screencast & UPower
+        if (this._screencastSignalId && Main.screenshotUI) {
+            try {
+                Main.screenshotUI.disconnect(this._screencastSignalId);
+            } catch (_e) {
+                // Ignore
+            }
+            this._screencastSignalId = null;
+        }
+        if (this._upowerSignalId && this._upowerProxy) {
+            try {
+                this._upowerProxy.disconnect(this._upowerSignalId);
+            } catch (_e) {
+                // Ignore
+            }
+            this._upowerSignalId = null;
+        }
+        this._upowerProxy = null;
 
         for (const id of this._timers)
             GLib.Source.remove(id);
@@ -2448,6 +3838,10 @@ export default class IlotExtension extends Extension {
             this._clockOriginalStates = [];
         }
 
+        if (this._capsule) {
+            this._capsule._delegate = null;
+        }
+
         if (this._root) {
             try {
                 Main.layoutManager.removeChrome(this._root);
@@ -2469,7 +3863,7 @@ export default class IlotExtension extends Extension {
 }
 
 export function generatePrefsJs(): string {
-  return `// Préférences GTK4 / Libadwaita pour Îlot v11 (Fedora GNOME Extensions)
+  return `// Préférences GTK4 / Libadwaita pour Îlot v12 (Fedora GNOME Extensions)
 
 import Adw from 'gi://Adw';
 import Gio from 'gi://Gio';
@@ -2564,8 +3958,19 @@ export default class IlotPreferences extends ExtensionPreferences {
         modulesPage.add(modulesGroup);
 
         bindToggle(modulesGroup, 'enable-media', 'Lecteur média MPRIS', 'Spotify, Firefox, VLC, Rhythmbox');
-        bindToggle(modulesGroup, 'enable-timer', 'Minuteur rapide', 'Anneau ambre et alerte GNOME');
-        bindToggle(modulesGroup, 'enable-notifications', 'Notifications en direct', 'Signale les notifications GNOME entrantes dans l\\'îlot');
+        bindToggle(modulesGroup, 'enable-timer', 'Minuteur rapide', 'Anneau ambre, Pomodoro 4 sessions et alerte GNOME');
+        bindToggle(modulesGroup, 'enable-notifications', 'Notifications en direct', 'Pile de 5 notifications GNOME avec navigation et ouverture');
+        bindToggle(modulesGroup, 'enable-osd', 'Audio et luminosité (OSD)', 'Barres intégrées style macOS et molette de volume sur l\\'îlot');
+        bindToggle(modulesGroup, 'enable-shelf', 'Étagère de fichiers', 'Glisser-déposer Nautilus et collage depuis le presse-papiers');
+
+        const appleGroup = new Adw.PreferencesGroup({
+            title: 'Fonctions avancées Apple',
+        });
+        modulesPage.add(appleGroup);
+
+        bindToggle(appleGroup, 'enable-adaptive-color', 'Couleur adaptative de la pochette', 'Teinte subtilement les barres audio et la progression');
+        bindToggle(appleGroup, 'enable-privacy-bt', 'Confidentialité & Bluetooth', 'Points micro/caméra et alertes casque AirPods');
+        bindToggle(appleGroup, 'enable-live-activities', 'Activités en direct', 'Capture d\\'écran, alertes batterie et cycle Pomodoro');
     }
 }
 `;
@@ -2580,7 +3985,7 @@ UUID="${EXTENSION_UUID}"
 TARGET_DIR="\${HOME}/.local/share/gnome-shell/extensions/\${UUID}"
 SCRIPT_DIR="$(cd "$(dirname "\${BASH_SOURCE[0]}")" && pwd)"
 
-echo "Installation de Îlot v11 (\${UUID})..."
+echo "Installation de Îlot v12 (\${UUID})..."
 if command -v gnome-shell >/dev/null 2>&1; then
   echo "Version détectée : $(gnome-shell --version)"
 else
@@ -2617,7 +4022,7 @@ echo ""
 echo "Installation terminée dans : \${TARGET_DIR}"
 echo "Astuce police style Apple : sudo dnf install -y rsms-inter-fonts"
 if [ "\${XDG_SESSION_TYPE:-}" = "wayland" ]; then
-  echo "Sur Fedora Wayland : déconnectez-vous puis reconnectez-vous pour charger Îlot v11."
+  echo "Sur Fedora Wayland : déconnectez-vous puis reconnectez-vous pour charger Îlot v12."
   echo "Vérification après reconnexion : gnome-extensions info \${UUID}"
 else
   echo "Sur X11 : appuyez sur Alt+F2, tapez 'r', puis Entrée."
@@ -2647,42 +4052,42 @@ export function generateAllExtensionFiles(config: IslandConfig): GeneratedFile[]
       path: 'extension.js',
       filename: 'extension.js',
       language: 'javascript',
-      description: 'Cœur ESM v11 : horloge GNOME masquée par défaut (dateMenu + _clockDisplay), hauteur calée sur la barre, notifications en direct et barres audio espacées.',
+      description: 'Cœur ESM v12 : OSD intégré, confidentialité/Bluetooth, couleur adaptative, seek interactif, activités en direct, étagère DnD et notifications empilées + mini-calendrier.',
       content: generateExtensionJs(config),
     },
     {
       path: 'stylesheet.css',
       filename: 'stylesheet.css',
       language: 'css',
-      description: 'Feuille de style Apple v11 (hauteur exacte sans dépassement, squircle 36 px, notifications, veille vivante, zéro box-shadow).',
+      description: 'Feuille de style Apple v12 (OSD, points micro/caméra/capture, toasts Bluetooth, Pomodoro, étagère, mini-calendrier, zéro box-shadow).',
       content: generateStylesheetCss(config),
     },
     {
       path: 'metadata.json',
       filename: 'metadata.json',
       language: 'json',
-      description: 'Manifeste GNOME Shell 45 à 50 (Fedora 39 à 44) — v11.',
+      description: 'Manifeste GNOME Shell 45 à 50 (Fedora 39 à 44) — v12.',
       content: generateMetadataJson(config),
     },
     {
       path: 'prefs.js',
       filename: 'prefs.js',
       language: 'javascript',
-      description: 'Fenêtre de préférences native GTK4 / Libadwaita v11 (horloge, veille, notifications, largeurs 50–280 / 360–480 px).',
+      description: 'Fenêtre de préférences native GTK4 / Libadwaita v12 (modules OSD, Étagère et fonctions avancées Apple).',
       content: generatePrefsJs(),
     },
     {
       path: `schemas/${EXTENSION_SCHEMA_ID}.gschema.xml`,
       filename: `${EXTENSION_SCHEMA_ID}.gschema.xml`,
       language: 'xml',
-      description: 'Schéma GSettings v11 (horloge masquée par défaut, veille vivante, Média, Minuteur & Notifications).',
+      description: 'Schéma GSettings v12 (horloge masquée par défaut, OSD, Étagère, couleur adaptative, confidentialité/Bluetooth, activités en direct).',
       content: generateGSchemaXml(config),
     },
     {
       path: 'install.sh',
       filename: 'install.sh',
       language: 'bash',
-      description: 'Script d’installation propre v11 (applique le masquage d’horloge lors d’une mise à jour).',
+      description: 'Script d’installation propre v12 (applique le masquage d’horloge lors d’une mise à jour).',
       content: generateInstallScript(config),
     },
     {

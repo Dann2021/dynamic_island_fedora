@@ -74,15 +74,15 @@ const MODULE_LABELS: Array<{ key: keyof IslandModules; title: string; detail: st
   },
   {
     key: 'osd',
-    title: 'Audio et luminosité',
-    detail: 'Indicateurs volume et écran inspirés de macOS (aperçu studio)',
-    gnomeIncluded: false,
+    title: 'Audio et luminosité (OSD)',
+    detail: 'Remplace les pop-ups GNOME volume/luminosité par une jauge fluide (molette incluse)',
+    gnomeIncluded: true,
   },
   {
     key: 'shelf',
     title: 'Étagère de fichiers',
-    detail: 'Zone de dépôt temporaire façon AirDrop (aperçu studio)',
-    gnomeIncluded: false,
+    detail: 'Zone de dépôt façon AirDrop (glisser-déposer Nautilus ou coller depuis le presse-papiers)',
+    gnomeIncluded: true,
   },
 ];
 
@@ -215,7 +215,7 @@ export function Configurator({
         <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between pb-10 border-b border-white/[0.07]">
           <div>
             <p className="text-xs font-medium text-[#98989D] mb-2">
-              Réglages Système · Synchronisés en direct avec l’extension v11
+              Réglages Système · Synchronisés en direct avec l’extension v12
             </p>
             <h2 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-[#F5F5F7]">
               Personnalisez chaque détail
@@ -970,7 +970,7 @@ export function Configurator({
                       Modules inclus
                     </h3>
                     <p className="text-xs text-[#98989D] mt-1">
-                      Média, Minuteur et Notifications en direct sont compilés dans l’extension GNOME v11.
+                      Les 5 modules et fonctions avancées ci-dessous sont compilés nativement dans l’extension GNOME v12.
                     </p>
                   </div>
                   <span className="text-xs font-medium text-[#98989D] tabular-nums shrink-0">
@@ -985,7 +985,7 @@ export function Configurator({
                       <SwitchRow
                         key={mod.key}
                         id={`mod-${mod.key}`}
-                        title={mod.gnomeIncluded ? mod.title : `${mod.title} (aperçu)`}
+                        title={mod.title}
                         detail={mod.detail}
                         checked={enabled}
                         accentColor="#30D158"
@@ -993,6 +993,33 @@ export function Configurator({
                       />
                     );
                   })}
+                </div>
+
+                <div className="pt-4 space-y-2 border-t border-white/[0.06]">
+                  <p className="text-xs font-semibold text-[#E5E5EA]">Fonctions avancées Apple</p>
+                  <div className="divide-y divide-white/[0.06]">
+                    <SwitchRow
+                      id="toggle-adaptive-color"
+                      title="Couleur adaptative de la pochette"
+                      detail="Teinte dynamiquement l’onde audio et la lentille selon l’album en cours"
+                      checked={config.adaptiveAlbumColor}
+                      onToggle={() => onChange({ adaptiveAlbumColor: !config.adaptiveAlbumColor })}
+                    />
+                    <SwitchRow
+                      id="toggle-privacy-bt"
+                      title="Micro / caméra & Bluetooth (AirPods)"
+                      detail="Points de confidentialité orange/vert, muet rapide et alerte batterie casque"
+                      checked={config.privacyIndicators}
+                      onToggle={() => onChange({ privacyIndicators: !config.privacyIndicators })}
+                    />
+                    <SwitchRow
+                      id="toggle-live-activities"
+                      title="Activités en direct (Batterie, Capture, Pomodoro)"
+                      detail="Alerte charge/batterie faible, indicateur enregistrement d’écran et cycles Focus"
+                      checked={config.liveActivities}
+                      onToggle={() => onChange({ liveActivities: !config.liveActivities })}
+                    />
+                  </div>
                 </div>
               </div>
             )}

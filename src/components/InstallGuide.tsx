@@ -70,7 +70,7 @@ export function InstallGuide({ onDownload, isDownloading }: InstallGuideProps) {
             Guide Fedora Workstation · Wayland et X11
           </p>
           <h2 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-[#F5F5F7]">
-            Installer Îlot v11 en trois étapes
+            Installer Îlot v12 en trois étapes
           </h2>
           <p className="mt-3 text-base text-[#98989D] leading-relaxed">
             L’archive contient vos réglages actuels, le script d’installation automatique et la fenêtre de préférences native Libadwaita.

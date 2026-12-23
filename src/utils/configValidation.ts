@@ -48,6 +48,10 @@ export const DEFAULT_CONFIG: IslandConfig = {
   hideClockOnBar: true,
   hideOnFullscreen: true,
 
+  adaptiveAlbumColor: true,
+  privacyIndicators: true,
+  liveActivities: true,
+
   defaultTimerMin: 5,
 
   gnomeVersion: '50',
@@ -376,6 +380,10 @@ export function sanitizeConfig(raw: Partial<IslandConfig>): IslandConfig {
     defaultTab,
     hideClockOnBar: Boolean(raw.hideClockOnBar ?? DEFAULT_CONFIG.hideClockOnBar),
     hideOnFullscreen: Boolean(raw.hideOnFullscreen ?? DEFAULT_CONFIG.hideOnFullscreen),
+
+    adaptiveAlbumColor: Boolean(raw.adaptiveAlbumColor ?? DEFAULT_CONFIG.adaptiveAlbumColor),
+    privacyIndicators: Boolean(raw.privacyIndicators ?? DEFAULT_CONFIG.privacyIndicators),
+    liveActivities: Boolean(raw.liveActivities ?? DEFAULT_CONFIG.liveActivities),
 
     defaultTimerMin,
 

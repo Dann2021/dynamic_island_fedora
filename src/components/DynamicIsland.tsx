@@ -180,7 +180,30 @@ export function DynamicIsland(props: DynamicIslandProps) {
 
   const [isDragOver, setIsDragOver] = useState(false);
   const [replySent, setReplySent] = useState(false);
+  const [notifIndex, setNotifIndex] = useState(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const demoNotifs = [
+    {
+      sender: 'Camille Laurent',
+      time: '14:28',
+      body: replySent
+        ? 'Réponse rapide envoyée : « Merci, je teste sous Wayland ! »'
+        : 'Le paquet RPM pour Fedora 44 est prêt à tester sur GNOME.',
+    },
+    {
+      sender: 'Bluetooth · AirPods Pro',
+      time: '14:25',
+      body: 'Casque connecté · Batterie gauche 94 %, droite 92 %.',
+    },
+    {
+      sender: 'Batterie',
+      time: '14:12',
+      body: 'Charge rapide active · 86 % atteints.',
+    },
+  ];
+  const currentNotif = demoNotifs[notifIndex % demoNotifs.length];
+  const waveColor = config.adaptiveAlbumColor ? '#8FA8FF' : '#B4AAFF';
 
   const dims = useMemo(
     () => getDimensions(config, activeState, expanded),
@@ -436,19 +459,19 @@ export function DynamicIsland(props: DynamicIslandProps) {
                   <span className="flex items-center gap-[2px] h-3.5 shrink-0" aria-hidden="true">
                     <span
                       className={`w-[2px] rounded-full ${isPlaying && config.animateEqualizer ? 'h-3.5 animate-wave-1' : 'h-1'}`}
-                      style={{ backgroundColor: '#B4AAFF' }}
+                      style={{ backgroundColor: waveColor }}
                     />
                     <span
                       className={`w-[2px] rounded-full ${isPlaying && config.animateEqualizer ? 'h-3.5 animate-wave-2' : 'h-1.5'}`}
-                      style={{ backgroundColor: '#B4AAFF' }}
+                      style={{ backgroundColor: waveColor }}
                     />
                     <span
                       className={`w-[2px] rounded-full ${isPlaying && config.animateEqualizer ? 'h-3.5 animate-wave-3' : 'h-1'}`}
-                      style={{ backgroundColor: '#B4AAFF' }}
+                      style={{ backgroundColor: waveColor }}
                     />
                     <span
                       className={`w-[2px] rounded-full ${isPlaying && config.animateEqualizer ? 'h-3.5 animate-wave-4' : 'h-2'}`}
-                      style={{ backgroundColor: '#B4AAFF' }}
+                      style={{ backgroundColor: waveColor }}
                     />
                   </span>
                 )}
@@ -641,7 +664,7 @@ export function DynamicIsland(props: DynamicIslandProps) {
                         <span
                           key={idx}
                           className={`w-[3px] rounded-full ${isPlaying && config.animateEqualizer ? `${bar.anim} h-6` : bar.h}`}
-                          style={{ backgroundColor: '#B4AAFF' }}
+                          style={{ backgroundColor: waveColor }}
                         />
                       ))}
                     </span>
@@ -763,6 +786,19 @@ export function DynamicIsland(props: DynamicIslandProps) {
                       <p className="text-[11px] text-[#98989D] mt-1">
                         {timerRunning ? 'Décompte en cours' : 'En pause'}
                       </p>
+                      {config.liveActivities && (
+                        <div className="flex items-center gap-1.5 mt-1.5" aria-label="Cycle Pomodoro">
+                          {[0, 1, 2, 3].map((dot) => (
+                            <span
+                              key={dot}
+                              className={`h-1.5 w-1.5 rounded-full ${
+                                dot === 0 ? 'bg-[#FF9F0A]' : 'bg-white/20'
+                              }`}
+                            />
+                          ))}
+                          <span className="text-[10px] text-[#8E8E93] ml-1">Focus 1/4</span>
+                        </div>
+                      )}
                     </div>
                   </div>
 
@@ -838,37 +874,58 @@ export function DynamicIsland(props: DynamicIslandProps) {
                       </span>
                       <div className="min-w-0 flex-1">
                         <div className="flex items-baseline justify-between gap-2">
-                          <p className="text-sm font-semibold text-[#F5F5F7] truncate">Camille Laurent</p>
-                          <span className="text-[10px] text-[#8E8E93] tabular-nums shrink-0">14:28</span>
+                          <p className="text-sm font-semibold text-[#F5F5F7] truncate">{currentNotif.sender}</p>
+                          <span className="text-[10px] text-[#8E8E93] tabular-nums shrink-0">{currentNotif.time}</span>
                         </div>
                         <p className="text-xs text-[#D1D1D6] leading-snug line-clamp-2">
-                          {replySent
-                            ? 'Réponse rapide envoyée : « Merci, je teste sous Wayland ! »'
-                            : 'Le paquet RPM pour Fedora 41 est prêt à tester sur GNOME.'}
+                          {currentNotif.body}
                         </p>
                       </div>
                     </div>
-                    <div className="flex items-center justify-end gap-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setReplySent(false);
-                          onDismissNotification();
-                        }}
-                        className="rounded-full bg-white/[0.08] px-3 py-1 text-[11px] font-medium text-[#D1D1D6] hover:bg-white/[0.15] cursor-pointer"
-                      >
-                        Ignorer
-                      </button>
-                      {!replySent && (
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5">
                         <button
                           type="button"
-                          onClick={() => setReplySent(true)}
-                          className="rounded-full px-3 py-1 text-[11px] font-medium cursor-pointer"
-                          style={{ backgroundColor: accentSoft, color: config.accentColor }}
+                          onClick={() => setNotifIndex((i) => (i - 1 + demoNotifs.length) % demoNotifs.length)}
+                          aria-label="Notification précédente"
+                          className="h-6 w-6 rounded-full bg-white/[0.06] text-[11px] text-[#D1D1D6] hover:bg-white/[0.14] cursor-pointer"
                         >
-                          Répondre « Super ! »
+                          ‹
                         </button>
-                      )}
+                        <span className="text-[10px] text-[#8E8E93] tabular-nums">
+                          {notifIndex + 1}/{demoNotifs.length}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setNotifIndex((i) => (i + 1) % demoNotifs.length)}
+                          aria-label="Notification suivante"
+                          className="h-6 w-6 rounded-full bg-white/[0.06] text-[11px] text-[#D1D1D6] hover:bg-white/[0.14] cursor-pointer"
+                        >
+                          ›
+                        </button>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setReplySent(false);
+                            onDismissNotification();
+                          }}
+                          className="rounded-full bg-white/[0.08] px-3 py-1 text-[11px] font-medium text-[#D1D1D6] hover:bg-white/[0.15] cursor-pointer"
+                        >
+                          Ignorer
+                        </button>
+                        {!replySent && notifIndex === 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setReplySent(true)}
+                            className="rounded-full px-3 py-1 text-[11px] font-medium cursor-pointer"
+                            style={{ backgroundColor: accentSoft, color: config.accentColor }}
+                          >
+                            Répondre
+                          </button>
+                        )}
+                      </div>
                     </div>
                   </>
                 )}

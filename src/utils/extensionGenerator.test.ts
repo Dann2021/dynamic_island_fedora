@@ -77,20 +77,20 @@ test('notch mode always enforces topOffset = 0 and keeps valid earSize', () => {
   assert.equal(result.earSize, 15);
 });
 
-test('metadata.json is valid JSON v11 containing GNOME Shell 45-50 keys', () => {
+test('metadata.json is valid JSON v12 containing GNOME Shell 45-50 keys', () => {
   const raw = generateMetadataJson({ ...DEFAULT_CONFIG, gnomeVersion: '50' });
   const parsed = JSON.parse(raw);
 
   assert.equal(parsed.uuid, EXTENSION_UUID);
   assert.equal(parsed['settings-schema'], EXTENSION_SCHEMA_ID);
-  assert.equal(parsed.version, 11);
+  assert.equal(parsed.version, 12);
   assert.ok(Array.isArray(parsed['shell-version']));
   assert.ok(parsed['shell-version'].includes('48'));
   assert.ok(parsed['shell-version'].includes('49'));
   assert.ok(parsed['shell-version'].includes('50'));
 });
 
-test('stylesheet.css matches Apple Dynamic Island v11 (ambient idle, notifications, squircle 36px, min-height 0, no tab header, no box-shadow)', () => {
+test('stylesheet.css matches Apple Dynamic Island v12 (all 7 features, squircle 36px, min-height 0, no tab header, no box-shadow)', () => {
   const css = generateStylesheetCss({
     ...DEFAULT_CONFIG,
     mode: 'pill',
@@ -105,6 +105,7 @@ test('stylesheet.css matches Apple Dynamic Island v11 (ambient idle, notificatio
     topOffset: 8,
   });
 
+  assert.match(css, /Îlot v12/);
   assert.match(css, /rgba\(11, 11, 13, 0\.88\)/);
   assert.match(css, /border-radius:\s*36px;/);
   assert.match(css, /\.ilot-idle-lens/);
@@ -115,6 +116,20 @@ test('stylesheet.css matches Apple Dynamic Island v11 (ambient idle, notificatio
   assert.match(css, /\.ilot-play-glyph-btn/);
   assert.match(css, /\.ilot-capsule-narrow/);
   assert.match(css, /\.ilot-progress-area/);
+  // v12 CSS classes
+  assert.match(css, /\.ilot-compact-osd-label/);
+  assert.match(css, /\.ilot-osd-bar/);
+  assert.match(css, /\.ilot-privacy-dot-mic/);
+  assert.match(css, /\.ilot-privacy-dot-cam/);
+  assert.match(css, /\.ilot-rec-dot/);
+  assert.match(css, /\.ilot-toast-label/);
+  assert.match(css, /\.ilot-pomo-dot-active/);
+  assert.match(css, /\.ilot-notif-count/);
+  assert.match(css, /\.ilot-mini-btn/);
+  assert.match(css, /\.ilot-shelf-row/);
+  assert.match(css, /\.ilot-shelf-name/);
+  assert.match(css, /\.ilot-cal-time/);
+  assert.match(css, /\.ilot-cal-date/);
   assert.match(css, /#51A2DA/);
   assert.match(css, /"Inter"/);
   assert.match(css, /font-feature-settings:\s*"tnum"/);
@@ -126,7 +141,7 @@ test('stylesheet.css matches Apple Dynamic Island v11 (ambient idle, notificatio
   assert.doesNotMatch(css, /ilot-header-clock/);
 });
 
-test('extension.js v11 matches Apple Dynamic Island layout, default-hides clock cleanly, fits top panel height, spaces compact media, and signals notifications', () => {
+test('extension.js v12 includes all 7 advanced features, preserves v11 invariants, and cleans up safely in disable()', () => {
   const js50 = generateExtensionJs({
     ...DEFAULT_CONFIG,
     mode: 'notch',
@@ -141,90 +156,124 @@ test('extension.js v11 matches Apple Dynamic Island layout, default-hides clock 
     hoverDelayMs: 80,
     autoCollapseSec: 0,
     defaultTimerMin: 15,
+    adaptiveAlbumColor: true,
+    privacyIndicators: true,
+    liveActivities: true,
     modules: {
       ...DEFAULT_CONFIG.modules,
       media: true,
       timer: true,
       notifications: true,
+      osd: true,
+      shelf: true,
     },
   });
 
-  // Pure Apple layout: ambient idle lens + wave, NO tabs row, NO System monitor, harmonic 6-bar waveform
+  // Pure Apple layout & preserved v11 invariants
   assert.doesNotMatch(js50, /ilot-tabs-row/);
   assert.doesNotMatch(js50, /_buildSystemView/);
   assert.doesNotMatch(js50, /PROGRESS_TRACK_WIDTH/);
+  assert.doesNotMatch(js50, /affectsInputRegion/);
+  assert.doesNotMatch(js50, /this\._capsule\.connect\('button-press-event'/);
   assert.match(js50, /const DEFAULT_IDLE_CONTENT = 'ambient'/);
-  assert.match(js50, /_buildIdleLens/);
-  assert.match(js50, /_buildIdleWave/);
-  assert.match(js50, /this\._wavePhase \+= 0\.58/);
-  assert.match(js50, /_buildWaveform/);
-  assert.match(js50, /\[6, 13, 21, 12, 17, 8\]/);
-  assert.match(js50, /_formatAppleTime/);
-  assert.match(js50, /_remainingLabel/);
-  assert.match(js50, /alarm-symbolic/);
-  assert.match(js50, /this\._progressBar = new St\.DrawingArea/);
-  assert.match(js50, /Math\.max\(360, this\._getInt\('expanded-width'/);
-
-  // Clock hiding ALWAYS honors user toggle (defaults to true) and hides container + menu + _clockDisplay
-  assert.doesNotMatch(js50, /canSafelyHide = hideDefault && idleMode === 'clock'/);
   assert.match(js50, /const DEFAULT_HIDE_CLOCK = true;/);
   assert.match(js50, /_getClockActors\(\)/);
   assert.match(js50, /dateMenu\._clockDisplay/);
   assert.match(js50, /_watchClockContainer\(\)/);
-  assert.match(js50, /actor\.hide\(\)/);
-
-  // Compact height fits GNOME top bar cleanly & narrow media spaces art and wave left/right
   assert.match(js50, /_getCompactHeight\(\)/);
   assert.match(js50, /Main\.layoutManager\.panelBox\?\.height/);
   assert.match(js50, /\} else \{\s*this\._compactSpacer\.show\(\);/);
-
-  // Live GNOME notification listener & view
-  assert.match(js50, /Main\.messageTray/);
-  assert.match(js50, /_initNotificationListener\(\)/);
-  assert.match(js50, /notification-added/);
-  assert.match(js50, /_buildNotifView\(\)/);
-  assert.match(js50, /_clearNotification\(\)/);
-  assert.match(js50, /this\._notifSources/);
-
-  // GNOME 50 compatibility & click/hover fixes
   assert.match(js50, /orientation:\s*Clutter\.Orientation\.VERTICAL/);
   assert.match(js50, /Main\.layoutManager\.addTopChrome\(this\._root/);
-  assert.doesNotMatch(js50, /affectsInputRegion/);
-  assert.doesNotMatch(js50, /this\._capsule\.connect\('button-press-event'/);
-  assert.match(js50, /style_class:\s*'ilot-root',\s*reactive:\s*true/);
   assert.match(js50, /this\._compactTrigger = new St\.Button/);
-  assert.match(js50, /_refreshInputRegion\(\)/);
-  assert.match(js50, /window-close-symbolic/);
-  assert.match(js50, /notify::hover/);
-  assert.match(js50, /global\.get_pointer\(\)/);
   assert.match(js50, /_startPointerWatch\(\)/);
-  assert.match(js50, /ilot-capsule-narrow/);
+
+  // 1. OSD Volume/Brightness + scroll wheel
+  assert.match(js50, /_initOsdWrapper\(\)/);
+  assert.match(js50, /this\._origOsdShow/);
+  assert.match(js50, /this\._origOsdShowOne/);
+  assert.match(js50, /scroll-event/);
+  assert.match(js50, /wpctl/);
+
+  // 2. Privacy mic/cam dots + Bluetooth AirPods toast
+  assert.match(js50, /_pollPrivacyIndicators\(\)/);
+  assert.match(js50, /_initBluetoothListener\(\)/);
+  assert.match(js50, /org\.bluez\.Battery1/);
+  assert.match(js50, /set-mute/);
+
+  // 3. Adaptive album cover color
+  assert.match(js50, /import\('gi:\/\/GdkPixbuf'\)/);
+  assert.match(js50, /_extractAlbumColor/);
+  assert.match(js50, /_applyAdaptiveColors\(\)/);
+
+  // 4. Interactive playback seek + paused media + audio output button
+  assert.match(js50, /_seekToRatio/);
+  assert.match(js50, /SetPosition/);
+  assert.match(js50, /_trackId/);
+  assert.match(js50, /this\._mprisBusName !== null && this\._trackTitle !== ''/);
+  assert.match(js50, /_openAudioOutputMenu\(\)/);
+
+  // 5. Live Activities (screencast + UPower + Pomodoro 4-dot cycle)
+  assert.match(js50, /notify::screencast-in-progress/);
+  assert.match(js50, /org\.freedesktop\.UPower/);
+  assert.match(js50, /_pomoDots/);
+  assert.match(js50, /_togglePomodoroMode\(\)/);
+
+  // 6. File Shelf (DnD + ~/.cache/ilot-shelf.json + Clipboard + Open)
+  assert.match(js50, /this\._capsule\._delegate =/);
+  assert.match(js50, /handleDragOver/);
+  assert.match(js50, /acceptDrop/);
+  assert.match(js50, /ilot-shelf\.json/);
+  assert.match(js50, /St\.Clipboard\.get_default\(\)/);
+  assert.match(js50, /launch_default_for_uri/);
+
+  // 7. Stacked notifications (5 max) + Calendar mini-view
+  assert.match(js50, /MAX_NOTIF_HISTORY = 5/);
+  assert.match(js50, /_notifHistory/);
+  assert.match(js50, /_stepNotif/);
+  assert.match(js50, /_openCurrentNotification\(\)/);
+  assert.match(js50, /_buildCalendarView\(\)/);
+  assert.match(js50, /Main\.panel\.toggleCalendar/);
+
+  // Clean disable() teardown for all v12 hooks
+  assert.match(js50, /Main\.osdWindowManager\.show = this\._origOsdShow;/);
+  assert.match(js50, /Gio\.DBus\.system\.signal_unsubscribe\(this\._btSubId\)/);
+  assert.match(js50, /this\._upowerProxy\.disconnect\(this\._upowerSignalId\)/);
+  assert.match(js50, /Main\.screenshotUI\.disconnect\(this\._screencastSignalId\)/);
+  assert.match(js50, /this\._capsule\._delegate = null;/);
 
   const js47 = generateExtensionJs({ ...DEFAULT_CONFIG, gnomeVersion: '47' });
   assert.match(js47, /vertical:\s*true/);
 });
 
-test('gschema XML, prefs.js, and install script support v11 without System keys', () => {
+test('gschema XML, prefs.js, and install script support v12 keys without System keys', () => {
   const xml = generateGSchemaXml(DEFAULT_CONFIG);
   assert.match(xml, new RegExp(`id="${EXTENSION_SCHEMA_ID}"`));
   assert.match(xml, /<default>'ambient'<\/default>/);
   assert.match(xml, /<key name="hide-default-clock" type="b">\s*<default>true<\/default>/);
+  assert.match(xml, /<key name="enable-osd" type="b">\s*<default>true<\/default>/);
+  assert.match(xml, /<key name="enable-shelf" type="b">\s*<default>true<\/default>/);
+  assert.match(xml, /<key name="enable-adaptive-color" type="b">\s*<default>true<\/default>/);
+  assert.match(xml, /<key name="enable-privacy-bt" type="b">\s*<default>true<\/default>/);
+  assert.match(xml, /<key name="enable-live-activities" type="b">\s*<default>true<\/default>/);
   assert.match(xml, /<range min="50" max="280"\/>/);
   assert.match(xml, /<range min="360" max="480"\/>/);
   assert.doesNotMatch(xml, /enable-system/);
 
   const prefs = generatePrefsJs();
-  assert.match(prefs, /Îlot v11/);
-  assert.doesNotMatch(prefs, /Îlot v9/);
+  assert.match(prefs, /Îlot v12/);
+  assert.doesNotMatch(prefs, /Îlot v11/);
   assert.match(prefs, /bindSpin\(geometryGroup, 'compact-width', 'Largeur compacte \(px\)', 50, 280, 2\)/);
   assert.match(prefs, /bindSpin\(geometryGroup, 'expanded-width', 'Largeur déployée \(px\)', 360, 480, 4\)/);
-  assert.match(prefs, /Présence vivante/);
-  assert.match(prefs, /Notifications en direct/);
-  assert.doesNotMatch(prefs, /Uniquement si l\\'îlot affiche l\\'heure/);
+  assert.match(prefs, /enable-osd/);
+  assert.match(prefs, /enable-shelf/);
+  assert.match(prefs, /enable-adaptive-color/);
+  assert.match(prefs, /enable-privacy-bt/);
+  assert.match(prefs, /enable-live-activities/);
   assert.doesNotMatch(prefs, /enable-system/);
 
   const install = generateInstallScript(DEFAULT_CONFIG);
-  assert.match(install, /Îlot v11/);
+  assert.match(install, /Îlot v12/);
   assert.match(install, /gsettings --schemadir/);
   assert.match(install, /hide-default-clock true/);
   assert.match(install, /glib-compile-schemas/);

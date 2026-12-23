@@ -10,7 +10,7 @@ import { DEFAULT_CONFIG, PRESET_CONFIGS, sanitizeConfig } from './utils/configVa
 import { EXTENSION_UUID } from './utils/extensionGenerator';
 import { downloadExtensionZip } from './utils/zipDownload';
 
-const STORAGE_KEY = 'ilot-fedora-gnome-config-v6';
+const STORAGE_KEY = 'ilot-fedora-gnome-config-v7';
 
 function loadInitialConfig(): IslandConfig {
   try {
