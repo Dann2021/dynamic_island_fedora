@@ -45,7 +45,7 @@ export const DEFAULT_CONFIG: IslandConfig = {
   compactShowTitle: true,
   mediaIndicator: 'equalizer',
   defaultTab: 'media',
-  hideClockOnBar: false,
+  hideClockOnBar: true,
   hideOnFullscreen: true,
 
   defaultTimerMin: 5,
@@ -150,7 +150,7 @@ export const PRESET_CONFIGS: Record<
       hoverDelayMs: 80,
       autoCollapseSec: 0,
       idleContent: 'ambient',
-      hideClockOnBar: false,
+      hideClockOnBar: true,
     },
   },
   minimal: {
@@ -178,7 +178,7 @@ export const PRESET_CONFIGS: Record<
       hoverDelayMs: 120,
       autoCollapseSec: 6,
       idleContent: 'dot',
-      hideClockOnBar: false,
+      hideClockOnBar: true,
     },
   },
   studio: {
@@ -206,7 +206,7 @@ export const PRESET_CONFIGS: Record<
       hoverDelayMs: 60,
       autoCollapseSec: 0,
       idleContent: 'ambient',
-      hideClockOnBar: false,
+      hideClockOnBar: true,
       modules: {
         media: true,
         notifications: true,

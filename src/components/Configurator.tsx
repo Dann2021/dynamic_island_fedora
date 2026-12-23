@@ -68,9 +68,9 @@ const MODULE_LABELS: Array<{ key: keyof IslandModules; title: string; detail: st
   },
   {
     key: 'notifications',
-    title: 'Notifications intégrées',
-    detail: 'Aperçu fluide au-dessus de la barre supérieure (prévu pour les prochaines versions)',
-    gnomeIncluded: false,
+    title: 'Notifications en direct',
+    detail: 'Signale les notifications GNOME entrantes dans l’îlot avec aperçu et pastille non lue',
+    gnomeIncluded: true,
   },
   {
     key: 'osd',
@@ -215,7 +215,7 @@ export function Configurator({
         <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between pb-10 border-b border-white/[0.07]">
           <div>
             <p className="text-xs font-medium text-[#98989D] mb-2">
-              Réglages Système · Synchronisés en direct avec l’extension v9
+              Réglages Système · Synchronisés en direct avec l’extension v11
             </p>
             <h2 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-[#F5F5F7]">
               Personnalisez chaque détail
@@ -845,8 +845,8 @@ export function Configurator({
                   />
                   <SwitchRow
                     id="toggle-clock"
-                    title="Remplacer l’horloge centrale GNOME"
-                    detail="Masque la date GNOME par défaut pour éviter les doublons"
+                    title="Masquer l’horloge native GNOME"
+                    detail="Recommandé quand l’îlot est centré : évite que la date et l’heure dépassent derrière"
                     checked={config.hideClockOnBar}
                     onToggle={() => onChange({ hideClockOnBar: !config.hideClockOnBar })}
                   />
@@ -970,7 +970,7 @@ export function Configurator({
                       Modules inclus
                     </h3>
                     <p className="text-xs text-[#98989D] mt-1">
-                      Les 2 modules essentiels (Média et Minuteur) sont compilés dans l’extension GNOME v9.
+                      Média, Minuteur et Notifications en direct sont compilés dans l’extension GNOME v11.
                     </p>
                   </div>
                   <span className="text-xs font-medium text-[#98989D] tabular-nums shrink-0">

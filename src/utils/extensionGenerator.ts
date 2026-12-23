@@ -24,11 +24,11 @@ export function generateMetadataJson(rawConfig: IslandConfig): string {
   const metadata = {
     name: 'Îlot — Dynamic Island',
     description:
-      'Dynamic Island fidèle au design Apple (v9) pour GNOME Shell sur Fedora : veille vivante avec lentille optique et onde douce au repos (sans masquer l’horloge GNOME), pochette à gauche et 6 barres audio centrées animées en temps réel, barre Cairo 6 px avec temps négatif et commandes blanches sans bordure.',
+      'Dynamic Island fidèle au design Apple (v11) pour GNOME Shell sur Fedora : masquage fiable et par défaut de l’horloge GNOME, ajustement exact à la hauteur de la barre supérieure, notifications entrantes en direct, veille vivante optique et 6 barres audio centrées.',
     uuid: EXTENSION_UUID,
     'settings-schema': EXTENSION_SCHEMA_ID,
     'shell-version': getSupportedShellVersions(config.gnomeVersion),
-    version: 9,
+    version: 11,
     url: 'https://github.com/fedora-desktop/ilot-gnome-extension',
   };
   return JSON.stringify(metadata, null, 2);
@@ -55,7 +55,7 @@ export function generateStylesheetCss(rawConfig: IslandConfig): string {
   const scale = (px: number) => `${Math.max(9, Math.round(px * (config.fontScale / 100)))}px`;
   const tnumCss = config.tabularNums ? '\n  font-feature-settings: "tnum";' : '';
 
-  return `/* Îlot v9 — Dynamic Island fidèle au design Apple pour GNOME Shell ${config.gnomeVersion}
+  return `/* Îlot v11 — Dynamic Island fidèle au design Apple pour GNOME Shell ${config.gnomeVersion}
  * Surface ${config.surfaceColor} sans box-shadow pour éviter tout halo rectangulaire sous Wayland.
  * Police recommandée sous Fedora : sudo dnf install -y rsms-inter-fonts
  */
@@ -79,7 +79,9 @@ export function generateStylesheetCss(rawConfig: IslandConfig): string {
   border: ${borderCss};
   border-radius: ${compactRadius};
   box-shadow: none;
-  padding: 0 12px;
+  padding: 0 10px;
+  margin: 0;
+  min-height: 0;
   color: #f5f5f7;
   font-family: ${fontMeta.cssStack};
   font-weight: ${weightMeta.body};
@@ -87,7 +89,7 @@ export function generateStylesheetCss(rawConfig: IslandConfig): string {
 }
 
 .ilot-capsule-narrow {
-  padding: 0 5px;
+  padding: 0 6px;
 }
 
 .ilot-capsule-expanded {
@@ -103,6 +105,7 @@ export function generateStylesheetCss(rawConfig: IslandConfig): string {
   box-shadow: none;
   padding: 0;
   margin: 0;
+  min-height: 0;
 }
 
 .ilot-compact-trigger:hover,
@@ -392,6 +395,59 @@ export function generateStylesheetCss(rawConfig: IslandConfig): string {
   background-color: rgba(255, 159, 10, 0.22);
   color: #ff9f0a;
 }
+
+/* Signalement des notifications GNOME en direct */
+.ilot-compact-notif-icon {
+  color: ${config.accentColor};
+}
+
+.ilot-compact-notif-label {
+  font-size: ${scale(11.5)};
+  font-weight: 600;
+  color: #f5f5f7;
+}
+
+.ilot-compact-notif-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 99px;
+  background-color: ${config.accentColor};
+}
+
+.ilot-notif-top {
+  spacing: 13px;
+}
+
+.ilot-notif-icon-box {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background-color: rgba(255, 255, 255, 0.11);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  box-shadow: none;
+}
+
+.ilot-notif-icon {
+  color: ${config.accentColor};
+}
+
+.ilot-notif-app {
+  font-size: ${scale(10.5)};
+  font-weight: 600;
+  color: ${config.accentColor};
+}
+
+.ilot-notif-title {
+  font-size: ${scale(14)};
+  font-weight: 600;
+  color: #ffffff;
+}
+
+.ilot-notif-body {
+  font-size: ${scale(12)};
+  font-weight: 400;
+  color: #a1a1a6;
+}
 `;
 }
 
@@ -489,7 +545,7 @@ export function generateGSchemaXml(rawConfig: IslandConfig): string {
     </key>
     <key name="hide-default-clock" type="b">
       <default>${config.hideClockOnBar}</default>
-      <summary>Masquer l'horloge GNOME par défaut (uniquement si l'horloge est affichée dans l'îlot)</summary>
+      <summary>Masquer l'horloge native de la barre supérieure GNOME</summary>
     </key>
     <key name="hide-on-fullscreen" type="b">
       <default>${config.hideOnFullscreen}</default>
@@ -535,10 +591,10 @@ export function generateExtensionJs(rawConfig: IslandConfig): string {
 
   const defaultTab = enabledTabs.includes(config.defaultTab) ? config.defaultTab : enabledTabs[0];
 
-  return `// Îlot v9 — Dynamic Island fidèle au design Apple pour GNOME Shell ${config.gnomeVersion}
+  return `// Îlot v11 — Dynamic Island fidèle au design Apple pour GNOME Shell ${config.gnomeVersion}
 // UUID : ${EXTENSION_UUID} · Compatible GNOME 45–50 (Wayland & X11)
-// Design v9 : Veille vivante optique (sans horloge dans l'îlot), pochette à gauche + 6 barres
-// audio centrées animées en temps réel, barre Cairo 6 px avec temps négatif, zéro barre d'onglets.
+// Design v11 : Horloge GNOME masquée proprement par défaut, ajustement exact à la hauteur
+// de la barre supérieure, notifications entrantes en direct, pochette + 6 barres espacées.
 
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
@@ -572,6 +628,7 @@ const DEFAULT_COMPACT_SHOW_TITLE = ${config.compactShowTitle};
 const DEFAULT_MEDIA_INDICATOR = '${config.mediaIndicator}';
 const DEFAULT_ANIMATE_EQ = ${config.animateEqualizer};
 const DEFAULT_TIMER_MIN = ${config.defaultTimerMin};
+const DEFAULT_ENABLE_NOTIFICATIONS = ${config.modules.notifications};
 const ENABLED_TABS = ${JSON.stringify(enabledTabs)};
 
 export default class IlotExtension extends Extension {
@@ -591,6 +648,11 @@ export default class IlotExtension extends Extension {
         this._pointerWatchId = null;
         this._outsideTicks = 0;
         this._originalClockVisible = null;
+        this._clockOriginalStates = [];
+        this._clockVisSignals = [];
+        this._clockVisSignalId = null;
+        this._applyingClockVis = false;
+        this._panelHeightChangedId = null;
         this._wavePhase = 0;
         this._idlePhase = 0;
         this._idleTick = 0;
@@ -610,6 +672,14 @@ export default class IlotExtension extends Extension {
         this._timerRemainingSec = this._timerDurationSec;
         this._timerRunning = false;
 
+        // État Notifications GNOME en direct
+        this._notifTimerId = null;
+        this._notifSources = new Map();
+        this._traySignals = [];
+        this._activeNotif = null;
+        this._notifBannerActive = false;
+        this._notifUnread = false;
+
         this._buildUi();
 
         Main.layoutManager.addTopChrome(this._root, {
@@ -621,7 +691,18 @@ export default class IlotExtension extends Extension {
         if (parent && Main.layoutManager.panelBox?.get_parent?.() === parent)
             parent.set_child_above_sibling(this._root, Main.layoutManager.panelBox);
 
+        this._watchClockContainer();
         this._syncClockVisibility();
+        const postEnableClockId = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
+            this._oneShotTimers = this._oneShotTimers.filter(id => id !== postEnableClockId);
+            this._watchClockContainer();
+            this._syncClockVisibility();
+            this._syncCompactContent();
+            this._reposition(false);
+            return GLib.SOURCE_REMOVE;
+        });
+        this._oneShotTimers.push(postEnableClockId);
+
         this._setActiveTab(this._activeTab);
         this._syncCompactContent();
         this._reposition(false);
@@ -631,11 +712,21 @@ export default class IlotExtension extends Extension {
         this._startMainLoop();
         this._startWaveLoop();
         this._discoverMprisPlayer();
+        this._initNotificationListener();
 
         this._monitorsChangedId = Main.layoutManager.connect(
             'monitors-changed',
             () => this._reposition(false)
         );
+        if (Main.layoutManager.panelBox) {
+            this._panelHeightChangedId = Main.layoutManager.panelBox.connect(
+                'notify::height',
+                () => {
+                    this._syncCompactContent();
+                    this._reposition(false);
+                }
+            );
+        }
 
         if (this._settings) {
             this._settingsChangedId = this._settings.connect('changed', () => {
@@ -839,7 +930,7 @@ export default class IlotExtension extends Extension {
             y_align: Clutter.ActorAlign.CENTER,
             x_align: Clutter.ActorAlign.CENTER,
             x_expand: true,
-            height: this._getInt('compact-height', DEFAULT_HEIGHT),
+            height: this._getCompactHeight(),
         });
 
         this._idleLens = this._buildIdleLens(16);
@@ -895,11 +986,36 @@ export default class IlotExtension extends Extension {
             visible: false,
         });
 
+        this._compactNotifIcon = new St.Icon({
+            icon_name: 'preferences-system-notifications-symbolic',
+            icon_size: 13,
+            style_class: 'ilot-compact-notif-icon',
+            y_align: Clutter.ActorAlign.CENTER,
+            visible: false,
+        });
+
+        this._compactNotifLabel = new St.Label({
+            text: '',
+            style_class: 'ilot-compact-notif-label',
+            x_expand: true,
+            y_align: Clutter.ActorAlign.CENTER,
+            visible: false,
+        });
+        this._compactNotifLabel.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+
+        this._compactNotifDot = new St.Widget({
+            style_class: 'ilot-compact-notif-dot',
+            y_align: Clutter.ActorAlign.CENTER,
+            visible: false,
+        });
+
         const compactWave = this._buildWaveform(false);
         this._compactWaveBox = compactWave.box;
         this._compactWaveBars = compactWave.bars;
         this._compactWaveBox.hide();
 
+        this._compactRow.add_child(this._compactNotifIcon);
+        this._compactRow.add_child(this._compactNotifLabel);
         this._compactRow.add_child(this._idleLens);
         this._compactRow.add_child(this._compactSpacer);
         this._compactRow.add_child(this._idleWaveBox);
@@ -909,6 +1025,7 @@ export default class IlotExtension extends Extension {
         this._compactRow.add_child(this._compactClock);
         this._compactRow.add_child(this._compactTimer);
         this._compactRow.add_child(this._compactWaveBox);
+        this._compactRow.add_child(this._compactNotifDot);
 
         this._compactTrigger = new St.Button({
             style_class: 'ilot-compact-trigger',
@@ -917,7 +1034,7 @@ export default class IlotExtension extends Extension {
             can_focus: true,
             x_expand: true,
             y_align: Clutter.ActorAlign.CENTER,
-            height: this._getInt('compact-height', DEFAULT_HEIGHT),
+            height: this._getCompactHeight(),
             child: this._compactRow,
         });
         this._signals.push([
@@ -946,6 +1063,8 @@ export default class IlotExtension extends Extension {
             this._views.timer = this._buildTimerView();
             this._drawer.add_child(this._views.timer);
         }
+        this._views.notification = this._buildNotifView();
+        this._drawer.add_child(this._views.notification);
 
         // Ouverture au survol via notify::hover
         this._signals.push([
@@ -1353,6 +1472,111 @@ export default class IlotExtension extends Extension {
         return view;
     }
 
+    _buildNotifView() {
+        const view = new St.BoxLayout({
+            ${boxVertical},
+            style_class: 'ilot-view',
+            x_expand: true,
+        });
+
+        const topRow = new St.BoxLayout({
+            ${boxHorizontal},
+            style_class: 'ilot-notif-top',
+            x_expand: true,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+
+        const iconBox = new St.Bin({
+            style_class: 'ilot-notif-icon-box',
+            y_align: Clutter.ActorAlign.CENTER,
+            child: new St.Icon({
+                icon_name: 'preferences-system-notifications-symbolic',
+                icon_size: 21,
+                style_class: 'ilot-notif-icon',
+            }),
+        });
+
+        const textCol = new St.BoxLayout({
+            ${boxVertical},
+            x_expand: true,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+
+        this._notifAppLabel = new St.Label({
+            text: 'Notification',
+            style_class: 'ilot-notif-app',
+        });
+        this._notifAppLabel.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+
+        this._notifTitleLabel = new St.Label({
+            text: 'Aucune notification',
+            style_class: 'ilot-notif-title',
+        });
+        this._notifTitleLabel.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+
+        this._notifBodyLabel = new St.Label({
+            text: '',
+            style_class: 'ilot-notif-body',
+        });
+        this._notifBodyLabel.clutter_text.line_wrap = true;
+        this._notifBodyLabel.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+
+        textCol.add_child(this._notifAppLabel);
+        textCol.add_child(this._notifTitleLabel);
+        textCol.add_child(this._notifBodyLabel);
+
+        topRow.add_child(iconBox);
+        topRow.add_child(textCol);
+        view.add_child(topRow);
+
+        const bottomRow = new St.BoxLayout({
+            ${boxHorizontal},
+            style_class: 'ilot-bottom-row',
+            x_expand: true,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+
+        const closeBtn = this._makeIconButton('window-close-symbolic', 13, 'ilot-subtle-btn', () => {
+            this._setExpanded(false);
+        });
+
+        const leftSpacer = new St.Widget({ x_expand: true });
+
+        const clearBtn = new St.Button({
+            label: 'Effacer',
+            style_class: 'ilot-preset-btn',
+            reactive: true,
+            track_hover: true,
+            can_focus: true,
+        });
+        this._signals.push([
+            clearBtn,
+            clearBtn.connect('clicked', () => {
+                this._outsideTicks = 0;
+                this._clearNotification();
+            }),
+        ]);
+
+        const rightSpacer = new St.Widget({ x_expand: true });
+
+        const toMediaBtn = ENABLED_TABS.includes('media')
+            ? this._makeIconButton('audio-x-generic-symbolic', 15, 'ilot-switch-btn', () => {
+                this._outsideTicks = 0;
+                this._notifUnread = false;
+                this._setActiveTab('media');
+            })
+            : new St.Widget({ width: 30 });
+
+        bottomRow.add_child(closeBtn);
+        bottomRow.add_child(leftSpacer);
+        bottomRow.add_child(clearBtn);
+        bottomRow.add_child(rightSpacer);
+        bottomRow.add_child(toMediaBtn);
+        view.add_child(bottomRow);
+
+        return view;
+    }
+
     _syncPresetHighlight() {
         if (!this._presetButtons) return;
         for (const [secStr, btn] of Object.entries(this._presetButtons)) {
@@ -1391,10 +1615,21 @@ export default class IlotExtension extends Extension {
         if (tabId === 'timer' && this._timerRing) this._timerRing.queue_repaint();
     }
 
+    _getCompactHeight() {
+        const desired = this._getInt('compact-height', DEFAULT_HEIGHT);
+        const panelH = Main.layoutManager.panelBox?.height || 0;
+        if (panelH >= 24) {
+            return IS_NOTCH_MODE
+                ? Math.min(desired, panelH)
+                : Math.min(desired, Math.max(22, panelH - 4));
+        }
+        return desired;
+    }
+
     _syncCompactContent() {
         if (!this._compactTrigger || !this._capsule) return;
         const compactWidth = this._getInt('compact-width', DEFAULT_WIDTH);
-        const compactHeight = this._getInt('compact-height', DEFAULT_HEIGHT);
+        const compactHeight = this._getCompactHeight();
         this._compactTrigger.set_height(compactHeight);
         this._compactRow.set_height(compactHeight);
 
@@ -1417,6 +1652,9 @@ export default class IlotExtension extends Extension {
         const mediaInd = this._getString('media-indicator', DEFAULT_MEDIA_INDICATOR);
         const showTitle = this._getBool('compact-show-title', DEFAULT_COMPACT_SHOW_TITLE);
 
+        this._compactNotifIcon.hide();
+        this._compactNotifLabel.hide();
+        this._compactNotifDot.hide();
         this._idleLens.hide();
         this._compactSpacer.hide();
         this._idleWaveBox.hide();
@@ -1427,40 +1665,56 @@ export default class IlotExtension extends Extension {
         this._compactTimer.hide();
         this._compactWaveBox.hide();
 
-        if (this._timerRunning) {
+        if (this._notifBannerActive && this._activeNotif) {
+            this._compactRow.x_align = Clutter.ActorAlign.FILL;
+            this._compactNotifIcon.show();
+            this._compactNotifLabel.set_text(this._activeNotif.title);
+            this._compactNotifLabel.show();
+            this._compactNotifDot.show();
+        } else if (this._timerRunning) {
             this._compactRow.x_align = Clutter.ActorAlign.CENTER;
             this._compactTimer.set_text(this._formatSeconds(this._timerRemainingSec));
             this._compactTimer.show();
+            if (this._notifUnread) this._compactNotifDot.show();
         } else if (hasMedia && compactWidth >= 84) {
             this._compactRow.x_align = Clutter.ActorAlign.FILL;
             if (mediaInd !== 'minimal') this._compactArt.show();
             if (showTitle && this._trackTitle && compactWidth >= 140) {
                 this._compactTitle.set_text(this._trackTitle);
                 this._compactTitle.show();
+            } else {
+                this._compactSpacer.show();
             }
             if (mediaInd === 'equalizer') this._compactWaveBox.show();
+            if (this._notifUnread) this._compactNotifDot.show();
         } else {
             if (idleMode === 'ambient') {
                 this._idleLens.show();
                 if (compactWidth >= 84) {
                     this._compactRow.x_align = Clutter.ActorAlign.FILL;
                     this._compactSpacer.show();
-                    this._idleWaveBox.show();
+                    if (this._notifUnread) this._compactNotifDot.show();
+                    else this._idleWaveBox.show();
                 } else {
                     this._compactRow.x_align = Clutter.ActorAlign.CENTER;
+                    if (this._notifUnread) this._compactNotifDot.show();
                 }
             } else if (idleMode === 'wave') {
                 this._compactRow.x_align = Clutter.ActorAlign.CENTER;
                 this._idleCenterWaveBox.show();
+                if (this._notifUnread) this._compactNotifDot.show();
             } else if (idleMode === 'clock' && compactWidth >= 68) {
                 this._compactRow.x_align = Clutter.ActorAlign.CENTER;
                 this._compactClock.set_text(this._formatNow());
                 this._compactClock.show();
+                if (this._notifUnread) this._compactNotifDot.show();
             } else if (idleMode === 'dot' || (idleMode === 'clock' && compactWidth < 68)) {
                 this._compactRow.x_align = Clutter.ActorAlign.CENTER;
                 this._idleLens.show();
+                if (this._notifUnread) this._compactNotifDot.show();
             } else {
                 this._compactRow.x_align = Clutter.ActorAlign.CENTER;
+                if (this._notifUnread) this._compactNotifDot.show();
             }
         }
     }
@@ -1471,11 +1725,18 @@ export default class IlotExtension extends Extension {
         const expandedWidth = Math.max(360, this._getInt('expanded-width', DEFAULT_EXPANDED_WIDTH));
         const hOffset = this._getInt('horizontal-offset', DEFAULT_HORIZONTAL_OFFSET);
         const earSize = IS_NOTCH_MODE ? this._getInt('ear-size', EAR_SIZE) : 0;
-        const capsuleWidth = open ? expandedWidth : compactWidth;
+        const alertWidth = this._notifBannerActive && this._activeNotif ? Math.max(compactWidth, 232) : compactWidth;
+        const capsuleWidth = open ? expandedWidth : alertWidth;
         const totalWidth = capsuleWidth + earSize * 2;
-        if (!monitor) return { capsuleWidth, x: hOffset, y: TOP_OFFSET };
+        const panelH = Main.layoutManager.panelBox?.height || 0;
+        let offsetY = IS_NOTCH_MODE ? 0 : TOP_OFFSET;
+        if (!IS_NOTCH_MODE && !open && panelH >= 24) {
+            const pillH = this._getCompactHeight();
+            offsetY = Math.max(0, Math.round((panelH - pillH) / 2));
+        }
+        if (!monitor) return { capsuleWidth, x: hOffset, y: offsetY };
         const x = monitor.x + Math.round((monitor.width - totalWidth) / 2) + hOffset;
-        const y = monitor.y + TOP_OFFSET;
+        const y = monitor.y + offsetY;
         return { capsuleWidth, x, y };
     }
 
@@ -1523,7 +1784,12 @@ export default class IlotExtension extends Extension {
             this._compactTrigger.hide();
             this._drawer.show();
             this._drawer.reactive = true;
-            this._discoverMprisPlayer();
+            if (this._notifUnread && this._activeNotif && this._views.notification) {
+                this._updateNotifUi();
+                this._setActiveTab('notification');
+            } else {
+                this._discoverMprisPlayer();
+            }
             if (this._progressBar) this._progressBar.queue_repaint();
             this._drawer.ease({
                 opacity: 255,
@@ -1714,17 +1980,188 @@ export default class IlotExtension extends Extension {
         this._timers.push(id);
     }
 
+    _getClockActors() {
+        const dateMenu = Main.panel.statusArea?.dateMenu;
+        if (!dateMenu) return [];
+        const actors = [];
+        if (dateMenu.container) actors.push(dateMenu.container);
+        if (dateMenu !== dateMenu.container && typeof dateMenu.hide === 'function')
+            actors.push(dateMenu);
+        if (dateMenu._clockDisplay && typeof dateMenu._clockDisplay.hide === 'function')
+            actors.push(dateMenu._clockDisplay);
+        return actors;
+    }
+
+    _watchClockContainer() {
+        const actors = this._getClockActors();
+        if (actors.length === 0) return;
+
+        for (const [actor, id] of this._clockVisSignals) {
+            try {
+                actor.disconnect(id);
+            } catch (_e) {
+                // Ignore
+            }
+        }
+        this._clockVisSignals = [];
+
+        if (this._clockOriginalStates.length === 0) {
+            this._clockOriginalStates = actors.map(actor => [actor, actor.visible]);
+            this._originalClockVisible = actors[0].visible;
+        }
+
+        for (const actor of actors) {
+            try {
+                const id = actor.connect('notify::visible', () => {
+                    if (this._applyingClockVis) return;
+                    if (this._getBool('hide-default-clock', DEFAULT_HIDE_CLOCK) && actor.visible)
+                        this._syncClockVisibility();
+                });
+                this._clockVisSignals.push([actor, id]);
+            } catch (_e) {
+                // Ignore
+            }
+        }
+    }
+
     _syncClockVisibility() {
-        const dateMenu = Main.panel.statusArea.dateMenu;
-        if (!dateMenu?.container) return;
-        if (this._originalClockVisible === null)
-            this._originalClockVisible = dateMenu.container.visible;
+        const actors = this._getClockActors();
+        if (actors.length === 0) return;
+        if (this._clockOriginalStates.length === 0) {
+            this._clockOriginalStates = actors.map(actor => [actor, actor.visible]);
+            this._originalClockVisible = actors[0].visible;
+        }
         const hideDefault = this._getBool('hide-default-clock', DEFAULT_HIDE_CLOCK);
-        const idleMode = this._getString('idle-content', DEFAULT_IDLE_CONTENT);
-        const compactWidth = this._getInt('compact-width', DEFAULT_WIDTH);
-        // Ne masque JAMAIS l'horloge GNOME si l'îlot n'affiche pas sa propre horloge !
-        const canSafelyHide = hideDefault && idleMode === 'clock' && compactWidth >= 68;
-        dateMenu.container.visible = canSafelyHide ? false : this._originalClockVisible;
+        this._applyingClockVis = true;
+        try {
+            if (hideDefault) {
+                for (const actor of actors) {
+                    actor.hide();
+                    actor.visible = false;
+                }
+            } else {
+                for (const [actor, origVisible] of this._clockOriginalStates) {
+                    try {
+                        actor.visible = origVisible;
+                    } catch (_e) {
+                        // Ignore
+                    }
+                }
+            }
+        } finally {
+            this._applyingClockVis = false;
+        }
+    }
+
+    _clearNotifTimer() {
+        if (this._notifTimerId) {
+            GLib.Source.remove(this._notifTimerId);
+            this._notifTimerId = null;
+        }
+    }
+
+    _initNotificationListener() {
+        if (!Main.messageTray) return;
+        try {
+            const existing = Main.messageTray.getSources?.() || [];
+            for (const src of existing)
+                this._watchNotificationSource(src);
+
+            this._traySignals.push(
+                Main.messageTray.connect('source-added', (_tray, source) => {
+                    this._watchNotificationSource(source);
+                })
+            );
+            this._traySignals.push(
+                Main.messageTray.connect('source-removed', (_tray, source) => {
+                    this._unwatchNotificationSource(source);
+                })
+            );
+        } catch (_e) {
+            // API MessageTray indisponible
+        }
+    }
+
+    _watchNotificationSource(source) {
+        if (!source || this._notifSources.has(source)) return;
+        try {
+            const addedId = source.connect('notification-added', (_src, notification) => {
+                this._onNotificationAdded(source, notification);
+            });
+            const destroyId = source.connect('destroy', () => {
+                this._unwatchNotificationSource(source);
+            });
+            this._notifSources.set(source, [addedId, destroyId]);
+        } catch (_e) {
+            // Source non compatible
+        }
+    }
+
+    _unwatchNotificationSource(source) {
+        const ids = this._notifSources.get(source);
+        if (!ids) return;
+        for (const id of ids) {
+            try {
+                source.disconnect(id);
+            } catch (_e) {
+                // Déjà détruit
+            }
+        }
+        this._notifSources.delete(source);
+    }
+
+    _onNotificationAdded(source, notification) {
+        if (!this._getBool('enable-notifications', DEFAULT_ENABLE_NOTIFICATIONS)) return;
+        const app = String(source?.title || 'Système');
+        const title = String(notification?.title || app);
+        if (title.startsWith('Îlot —')) return;
+        const body = String(notification?.body || notification?.bannerBodyText || '');
+
+        this._activeNotif = { app, title, body };
+        this._notifUnread = true;
+        this._notifBannerActive = true;
+        this._updateNotifUi();
+        this._clearNotifTimer();
+
+        if (this._expanded) {
+            this._setActiveTab('notification');
+        } else {
+            this._syncCompactContent();
+            this._reposition(true);
+        }
+
+        this._notifTimerId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 6, () => {
+            this._notifTimerId = null;
+            this._notifBannerActive = false;
+            if (!this._expanded) {
+                this._syncCompactContent();
+                this._reposition(true);
+            }
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    _updateNotifUi() {
+        if (!this._activeNotif) return;
+        if (this._notifAppLabel) this._notifAppLabel.set_text(this._activeNotif.app);
+        if (this._notifTitleLabel) this._notifTitleLabel.set_text(this._activeNotif.title);
+        if (this._notifBodyLabel) {
+            this._notifBodyLabel.set_text(this._activeNotif.body || 'Nouvelle alerte reçue.');
+        }
+    }
+
+    _clearNotification() {
+        this._clearNotifTimer();
+        this._notifUnread = false;
+        this._notifBannerActive = false;
+        this._activeNotif = null;
+        this._syncCompactContent();
+        if (this._expanded) {
+            const fallbackTab = this._pickInitialTab();
+            this._setActiveTab(fallbackTab);
+        } else {
+            this._reposition(true);
+        }
     }
 
     _discoverMprisPlayer() {
@@ -1932,6 +2369,7 @@ export default class IlotExtension extends Extension {
     disable() {
         this._clearHoverTimer();
         this._stopPointerWatch();
+        this._clearNotifTimer();
 
         for (const id of this._timers)
             GLib.Source.remove(id);
@@ -1950,18 +2388,65 @@ export default class IlotExtension extends Extension {
         }
         this._signals = [];
 
+        if (Main.messageTray && this._traySignals) {
+            for (const id of this._traySignals) {
+                try {
+                    Main.messageTray.disconnect(id);
+                } catch (_e) {
+                    // Déjà détruit
+                }
+            }
+        }
+        this._traySignals = [];
+
+        if (this._notifSources) {
+            for (const source of Array.from(this._notifSources.keys()))
+                this._unwatchNotificationSource(source);
+            this._notifSources.clear();
+        }
+
         if (this._monitorsChangedId) {
             Main.layoutManager.disconnect(this._monitorsChangedId);
             this._monitorsChangedId = null;
+        }
+        if (this._panelHeightChangedId && Main.layoutManager.panelBox) {
+            try {
+                Main.layoutManager.panelBox.disconnect(this._panelHeightChangedId);
+            } catch (_e) {
+                // Ignore
+            }
+            this._panelHeightChangedId = null;
         }
         if (this._settingsChangedId && this._settings) {
             this._settings.disconnect(this._settingsChangedId);
             this._settingsChangedId = null;
         }
 
-        const dateMenu = Main.panel.statusArea.dateMenu;
-        if (dateMenu?.container && this._originalClockVisible !== null)
-            dateMenu.container.visible = this._originalClockVisible;
+        if (this._clockVisSignals) {
+            for (const [actor, id] of this._clockVisSignals) {
+                try {
+                    actor.disconnect(id);
+                } catch (_e) {
+                    // Ignore
+                }
+            }
+            this._clockVisSignals = [];
+        }
+        if (this._clockOriginalStates && this._clockOriginalStates.length > 0) {
+            this._applyingClockVis = true;
+            try {
+                for (const [actor, origVisible] of this._clockOriginalStates) {
+                    try {
+                        actor.visible = origVisible;
+                    } catch (_e) {
+                        // Ignore
+                    }
+                }
+            } finally {
+                this._applyingClockVis = false;
+            }
+            this._clockOriginalStates = [];
+        }
 
         if (this._root) {
             try {
@@ -1984,7 +2469,7 @@ export default class IlotExtension extends Extension {
 }
 
 export function generatePrefsJs(): string {
-  return `// Préférences GTK4 / Libadwaita pour Îlot v9 (Fedora GNOME Extensions)
+  return `// Préférences GTK4 / Libadwaita pour Îlot v11 (Fedora GNOME Extensions)
 
 import Adw from 'gi://Adw';
 import Gio from 'gi://Gio';
@@ -2061,7 +2546,7 @@ export default class IlotPreferences extends ExtensionPreferences {
         bindToggle(interactGroup, 'expand-on-hover', 'Ouvrir au survol', 'Déplie l\\'îlot lorsque le curseur passe dessus.');
         bindSpin(interactGroup, 'hover-delay-ms', 'Délai au survol (ms)', 0, 500, 20);
         bindSpin(interactGroup, 'auto-collapse-sec', 'Fermeture auto (s, 0 = rapide)', 0, 15, 1);
-        bindToggle(interactGroup, 'hide-default-clock', 'Masquer l\\'horloge GNOME', 'Uniquement si l\\'îlot affiche l\\'heure.');
+        bindToggle(interactGroup, 'hide-default-clock', 'Masquer l\\'horloge GNOME', 'Recommandé quand l\\'îlot est centré : évite que la date et l\\'heure dépassent derrière.');
         bindToggle(interactGroup, 'show-seconds', 'Afficher les secondes', 'Ajoute les secondes à l\\'horloge.');
         bindToggle(interactGroup, 'compact-show-title', 'Titre média compact', 'Affiche le nom du morceau en mode replié.');
         bindToggle(interactGroup, 'animate-equalizer', 'Onde audio animée', 'Animation harmonique des 6 barres audio MPRIS.');
@@ -2080,13 +2565,14 @@ export default class IlotPreferences extends ExtensionPreferences {
 
         bindToggle(modulesGroup, 'enable-media', 'Lecteur média MPRIS', 'Spotify, Firefox, VLC, Rhythmbox');
         bindToggle(modulesGroup, 'enable-timer', 'Minuteur rapide', 'Anneau ambre et alerte GNOME');
-        bindToggle(modulesGroup, 'enable-notifications', 'Notifications intégrées', 'Préparation des prochaines versions');
+        bindToggle(modulesGroup, 'enable-notifications', 'Notifications en direct', 'Signale les notifications GNOME entrantes dans l\\'îlot');
     }
 }
 `;
 }
 
-export function generateInstallScript(): string {
+export function generateInstallScript(rawConfig?: IslandConfig): string {
+  const hideClock = rawConfig ? sanitizeConfig(rawConfig).hideClockOnBar : true;
   return `#!/usr/bin/env bash
 set -euo pipefail
 
@@ -2094,7 +2580,7 @@ UUID="${EXTENSION_UUID}"
 TARGET_DIR="\${HOME}/.local/share/gnome-shell/extensions/\${UUID}"
 SCRIPT_DIR="$(cd "$(dirname "\${BASH_SOURCE[0]}")" && pwd)"
 
-echo "Installation de Îlot v9 (\${UUID})..."
+echo "Installation de Îlot v11 (\${UUID})..."
 if command -v gnome-shell >/dev/null 2>&1; then
   echo "Version détectée : $(gnome-shell --version)"
 else
@@ -2118,6 +2604,10 @@ cp "\${SCRIPT_DIR}/schemas/${EXTENSION_SCHEMA_ID}.gschema.xml" "\${TARGET_DIR}/s
 echo "Compilation des schémas GSettings..."
 glib-compile-schemas "\${TARGET_DIR}/schemas"
 
+if command -v gsettings >/dev/null 2>&1; then
+  gsettings --schemadir "\${TARGET_DIR}/schemas" set ${EXTENSION_SCHEMA_ID} hide-default-clock ${hideClock} || true
+fi
+
 echo "Activation de l'extension..."
 if command -v gnome-extensions >/dev/null 2>&1; then
   gnome-extensions enable "\${UUID}" || true
@@ -2127,7 +2617,7 @@ echo ""
 echo "Installation terminée dans : \${TARGET_DIR}"
 echo "Astuce police style Apple : sudo dnf install -y rsms-inter-fonts"
 if [ "\${XDG_SESSION_TYPE:-}" = "wayland" ]; then
-  echo "Sur Fedora Wayland : déconnectez-vous puis reconnectez-vous pour charger Îlot v9."
+  echo "Sur Fedora Wayland : déconnectez-vous puis reconnectez-vous pour charger Îlot v11."
   echo "Vérification après reconnexion : gnome-extensions info \${UUID}"
 else
   echo "Sur X11 : appuyez sur Alt+F2, tapez 'r', puis Entrée."
@@ -2157,43 +2647,43 @@ export function generateAllExtensionFiles(config: IslandConfig): GeneratedFile[]
       path: 'extension.js',
       filename: 'extension.js',
       language: 'javascript',
-      description: 'Cœur ESM v9 : veille vivante (lentille optique + onde douce), pochette à gauche + 6 barres audio centrées en temps réel, barre Cairo 6 px avec temps négatif.',
+      description: 'Cœur ESM v11 : horloge GNOME masquée par défaut (dateMenu + _clockDisplay), hauteur calée sur la barre, notifications en direct et barres audio espacées.',
       content: generateExtensionJs(config),
     },
     {
       path: 'stylesheet.css',
       filename: 'stylesheet.css',
       language: 'css',
-      description: 'Feuille de style Apple v9 (squircle 36 px, veille vivante, onde centrée lavande, zéro box-shadow).',
+      description: 'Feuille de style Apple v11 (hauteur exacte sans dépassement, squircle 36 px, notifications, veille vivante, zéro box-shadow).',
       content: generateStylesheetCss(config),
     },
     {
       path: 'metadata.json',
       filename: 'metadata.json',
       language: 'json',
-      description: 'Manifeste GNOME Shell 45 à 50 (Fedora 39 à 44) — v9.',
+      description: 'Manifeste GNOME Shell 45 à 50 (Fedora 39 à 44) — v11.',
       content: generateMetadataJson(config),
     },
     {
       path: 'prefs.js',
       filename: 'prefs.js',
       language: 'javascript',
-      description: 'Fenêtre de préférences native GTK4 / Libadwaita (sélection du mode de veille, largeurs 50–280 / 360–480 px).',
+      description: 'Fenêtre de préférences native GTK4 / Libadwaita v11 (horloge, veille, notifications, largeurs 50–280 / 360–480 px).',
       content: generatePrefsJs(),
     },
     {
       path: `schemas/${EXTENSION_SCHEMA_ID}.gschema.xml`,
       filename: `${EXTENSION_SCHEMA_ID}.gschema.xml`,
       language: 'xml',
-      description: 'Schéma GSettings épuré (veille vivante, Média & Minuteur).',
+      description: 'Schéma GSettings v11 (horloge masquée par défaut, veille vivante, Média, Minuteur & Notifications).',
       content: generateGSchemaXml(config),
     },
     {
       path: 'install.sh',
       filename: 'install.sh',
       language: 'bash',
-      description: 'Script d’installation propre v9 et d’activation sur Fedora.',
-      content: generateInstallScript(),
+      description: 'Script d’installation propre v11 (applique le masquage d’horloge lors d’une mise à jour).',
+      content: generateInstallScript(config),
     },
     {
       path: 'uninstall.sh',
