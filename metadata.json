@@ -1,0 +1,6 @@
+{
+  "name": "Îlot — Dynamic Island pour Fedora GNOME",
+  "description": "Studio interactif et générateur d'extension GNOME Shell Dynamic Island inspiré du MacBook Pro, avec animations fluides et installateur Fedora prêt à l'emploi.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
