@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  BatteryCharging,
+  BatteryWarning,
   Bell,
   Bluetooth,
   Calendar,
@@ -7,6 +9,7 @@ import {
   FileCode2,
   FileText,
   FolderArchive,
+  Headphones,
   Image as ImageIcon,
   Lock,
   Mic,
@@ -41,6 +44,7 @@ import {
   formatSeconds,
   getDynamicEasing,
   hexToRgba,
+  isQuietHoursActive,
 } from '../utils/configValidation';
 
 export interface DynamicIslandProps {
@@ -77,6 +81,9 @@ export interface DynamicIslandProps {
   onCopyColor: (hex: string) => void;
   dualActivityActive: boolean;
   pointerOffset?: { x: number; y: number };
+  companionMoodOverride?: 'auto' | 'day' | 'night' | 'hover';
+  focusSessionsCompleted?: number;
+  musicPlayingInBg?: boolean;
   now: Date;
 }
 
@@ -105,6 +112,10 @@ function AlertGlyph({ kind }: { kind: SimulatedAlert['kind'] }) {
       return <Wifi className="h-3.5 w-3.5 text-emerald-400" />;
     case 'copy':
       return <Copy className="h-3.5 w-3.5 text-emerald-400" />;
+    case 'battery-high':
+      return <BatteryCharging className="h-3.5 w-3.5 text-emerald-400" />;
+    case 'battery-low':
+      return <BatteryWarning className="h-3.5 w-3.5 text-amber-400" />;
     default:
       return <Bell className="h-3.5 w-3.5 text-amber-400" />;
   }
@@ -144,11 +155,15 @@ export function DynamicIsland({
   onCopyColor,
   dualActivityActive,
   pointerOffset = { x: 0, y: 0 },
+  companionMoodOverride = 'auto',
+  focusSessionsCompleted = 2,
+  musicPlayingInBg = false,
   now,
 }: DynamicIslandProps) {
   const hoverTimerRef = useRef<number | null>(null);
   const [timerMode, setTimerMode] = useState<'timer' | 'stopwatch'>('timer');
   const [micMuted, setMicMuted] = useState(false);
+  const [isHovered, setIsHovered] = useState(false);
 
   useEffect(() => {
     return () => {
@@ -180,20 +195,23 @@ export function DynamicIsland({
     : hexToRgba(config.surfaceColor, config.surfaceOpacity / 100);
 
   const isNotch = config.mode === 'notch' || config.nativeMode;
-  const topPx = config.nativeMode
-    ? 0
-    : config.topDistance >= 0
-      ? config.topDistance
-      : isNotch
-        ? 0
-        : config.topOffset;
+  const compactH = config.nativeMode ? 32 : config.compactHeight;
+  const topPx = isLockView && config.nativeMode
+    ? 2
+    : config.nativeMode
+      ? 0
+      : config.topDistance >= 0
+        ? config.topDistance
+        : isNotch
+          ? 0
+          : config.topOffset;
 
   const targetWidth = isLockView
     ? 112
     : showExpanded
       ? config.expandedWidth
       : activeState === 'osd' || (activeState === 'notification' && activeAlert)
-        ? Math.max(config.compactWidth, 232)
+        ? Math.max(config.compactWidth, activeState === 'notification' ? 276 : 232)
         : config.compactWidth;
 
   const compactBorderRadius = isNotch
@@ -228,6 +246,7 @@ export function DynamicIsland({
   const timerRatio = timerDurationSec > 0 ? Math.max(0, Math.min(1, timerRemainingSec / timerDurationSec)) : 0;
 
   const handleMouseEnter = () => {
+    setIsHovered(true);
     if (!config.expandOnHover || isLockView || activeState === 'osd') return;
     if (hoverTimerRef.current) window.clearTimeout(hoverTimerRef.current);
     hoverTimerRef.current = window.setTimeout(() => {
@@ -236,6 +255,7 @@ export function DynamicIsland({
   };
 
   const handleMouseLeave = () => {
+    setIsHovered(false);
     if (hoverTimerRef.current) window.clearTimeout(hoverTimerRef.current);
     if (config.expandOnHover) onExpandedChange(false);
   };
@@ -269,7 +289,7 @@ export function DynamicIsland({
   };
 
   const renderWaves = (compact: boolean) => {
-    const maxH = compact ? Math.min(15, Math.max(9, config.compactHeight - 14)) : config.waveHeight;
+    const maxH = compact ? Math.min(15, Math.max(9, compactH - 14)) : config.waveHeight;
     return (
       <div
         className="flex shrink-0 items-center"
@@ -302,24 +322,80 @@ export function DynamicIsland({
 
   const renderIdle = () => {
     const mode = config.idleContent;
+    const hour = now.getHours();
+    const quiet = isQuietHoursActive(
+      config.quietHoursEnabled,
+      config.quietHoursStart,
+      config.quietHoursEnd,
+      now
+    );
+    const reactive = config.reactiveCompanions;
+    const isNight =
+      reactive &&
+      (companionMoodOverride === 'night' ||
+        (companionMoodOverride === 'auto' && (hour >= 22 || hour < 7 || quiet)));
+    const isDaySun =
+      reactive &&
+      (companionMoodOverride === 'day' ||
+        (companionMoodOverride === 'auto' && !isNight && hour >= 9 && hour < 18));
+    const isHoverMood =
+      reactive && (companionMoodOverride === 'hover' || (companionMoodOverride === 'auto' && isHovered));
+    const showBgHeadphones = reactive && musicPlayingInBg && activeState === 'idle';
+
+    const headphonesBadge = showBgHeadphones ? (
+      <Headphones
+        className="h-3 w-3 shrink-0"
+        style={{ color: config.accentColor }}
+        aria-label="Musique en arrière-plan"
+      />
+    ) : null;
+
     if (mode === 'cat') {
       return (
-        <div className="flex items-center gap-1.5" aria-label="Chat endormi">
+        <div className="flex items-center gap-1.5" aria-label="Chat réactif">
           <svg width="26" height="19" viewBox="0 0 26 19" className="overflow-visible">
             <path d="M4 9 L3 2 L9.5 5.5 Z" fill="#F5F5F7" />
             <path d="M22 9 L23 2 L16.5 5.5 Z" fill="#F5F5F7" />
             <path d="M5.2 7.5 L4.7 3.8 L8.4 5.8 Z" fill="#FF8FA3" opacity="0.65" />
             <path d="M20.8 7.5 L21.3 3.8 L17.6 5.8 Z" fill="#FF8FA3" opacity="0.65" />
             <ellipse cx="13" cy="11.2" rx="9" ry="7.2" fill="#F5F5F7" />
-            <g className="ilot-anim-blink" style={{ transformOrigin: '13px 10.6px' }}>
-              <circle cx="9.6" cy="10.6" r="1.4" fill="#09090B" />
-              <circle cx="16.4" cy="10.6" r="1.4" fill="#09090B" />
-            </g>
+            {isHoverMood && (
+              <>
+                <circle cx="7.4" cy="12.6" r="1.7" fill="#FF8FA3" opacity="0.58" />
+                <circle cx="18.6" cy="12.6" r="1.7" fill="#FF8FA3" opacity="0.58" />
+              </>
+            )}
+            {isDaySun && !isHoverMood ? (
+              <g>
+                <rect x="6.5" y="9.1" width="5.3" height="3.2" rx="0.9" fill="#0B0D12" />
+                <rect x="14.2" y="9.1" width="5.3" height="3.2" rx="0.9" fill="#0B0D12" />
+                <line x1="11.8" y1="10.4" x2="14.2" y2="10.4" stroke="#0B0D12" strokeWidth="1.1" />
+                <line x1="7.6" y1="9.7" x2="9.1" y2="11.3" stroke="rgba(255,255,255,0.45)" strokeWidth="0.7" />
+              </g>
+            ) : isNight && !isHoverMood ? (
+              <g>
+                <path d="M8.1 10.7 Q9.6 12.1 11.1 10.7" stroke="#18181B" strokeWidth="1.2" fill="none" strokeLinecap="round" />
+                <path d="M14.9 10.7 Q16.4 12.1 17.9 10.7" stroke="#18181B" strokeWidth="1.2" fill="none" strokeLinecap="round" />
+              </g>
+            ) : isHoverMood ? (
+              <g>
+                <circle cx="9.6" cy="10.6" r="1.4" fill="#09090B" />
+                <path d="M14.8 10.8 Q16.4 9.6 18 10.8" stroke="#09090B" strokeWidth="1.25" fill="none" strokeLinecap="round" />
+              </g>
+            ) : (
+              <g className="ilot-anim-blink" style={{ transformOrigin: '13px 10.6px' }}>
+                <circle cx="9.6" cy="10.6" r="1.4" fill="#09090B" />
+                <circle cx="16.4" cy="10.6" r="1.4" fill="#09090B" />
+              </g>
+            )}
             <ellipse cx="13" cy="13.2" rx="1.25" ry="0.95" fill="#FF8FA3" />
           </svg>
-          <span className="ilot-anim-zzz text-[9px] font-semibold tracking-wider text-white/50">
-            zZ
-          </span>
+          {isNight && !isHoverMood && (
+            <span className="ilot-anim-zzz text-[9px] font-semibold tracking-wider text-sky-200/70">
+              zZ
+            </span>
+          )}
+          {headphonesBadge}
         </div>
       );
     }
@@ -333,6 +409,7 @@ export function DynamicIsland({
             <span
               key={eye}
               className="ilot-anim-blink relative flex h-3.5 w-3.5 items-center justify-center rounded-full bg-[#F5F5F7]"
+              style={isHoverMood && eye === 1 ? { transform: 'scaleY(0.18)', animation: 'none' } : undefined}
             >
               <span
                 className={
@@ -353,21 +430,214 @@ export function DynamicIsland({
               </span>
             </span>
           ))}
+          {headphonesBadge}
         </div>
       );
     }
 
     if (mode === 'mochi') {
       return (
-        <div className="ilot-anim-mochi flex items-center" aria-label="Mochi rebondissant">
-          <svg width="26" height="20" viewBox="0 0 26 20">
-            <ellipse cx="13" cy="11" rx="10" ry="7.6" fill="#FDEFE6" />
-            <circle cx="7.4" cy="12.2" r="1.7" fill="#FF9AA2" opacity="0.55" />
-            <circle cx="18.6" cy="12.2" r="1.7" fill="#FF9AA2" opacity="0.55" />
-            <circle cx="10" cy="10.2" r="1.2" fill="#1C1C1E" />
-            <circle cx="16" cy="10.2" r="1.2" fill="#1C1C1E" />
-            <path d="M11.6 12.6 Q13 13.8 14.4 12.6" stroke="#1C1C1E" strokeWidth="1" fill="none" strokeLinecap="round" />
+        <div className="flex items-center gap-1.5" aria-label="Mochi réactif">
+          <div className="ilot-anim-mochi flex items-center">
+            <svg width="26" height="20" viewBox="0 0 26 20">
+              <ellipse cx="13" cy="11" rx="10" ry="7.6" fill="#FDEFE6" />
+              <circle cx="7.4" cy="12.2" r={isHoverMood ? 2.1 : 1.7} fill="#FF9AA2" opacity={isHoverMood ? 0.8 : 0.55} />
+              <circle cx="18.6" cy="12.2" r={isHoverMood ? 2.1 : 1.7} fill="#FF9AA2" opacity={isHoverMood ? 0.8 : 0.55} />
+              {isDaySun && !isHoverMood ? (
+                <g>
+                  <rect x="7.2" y="8.6" width="4.8" height="2.9" rx="0.8" fill="#101218" />
+                  <rect x="14.0" y="8.6" width="4.8" height="2.9" rx="0.8" fill="#101218" />
+                  <line x1="12" y1="9.8" x2="14" y2="9.8" stroke="#101218" strokeWidth="1" />
+                </g>
+              ) : isNight && !isHoverMood ? (
+                <g stroke="#1C1C1E" strokeWidth="1.15" strokeLinecap="round">
+                  <line x1="8.6" y1="10.4" x2="11.4" y2="10.4" />
+                  <line x1="14.6" y1="10.4" x2="17.4" y2="10.4" />
+                </g>
+              ) : isHoverMood ? (
+                <g>
+                  <circle cx="10" cy="10.2" r="1.2" fill="#1C1C1E" />
+                  <path d="M14.7 10.4 Q16 9.3 17.3 10.4" stroke="#1C1C1E" strokeWidth="1.15" fill="none" strokeLinecap="round" />
+                </g>
+              ) : (
+                <>
+                  <circle cx="10" cy="10.2" r="1.2" fill="#1C1C1E" />
+                  <circle cx="16" cy="10.2" r="1.2" fill="#1C1C1E" />
+                </>
+              )}
+              <path d="M11.6 12.6 Q13 13.8 14.4 12.6" stroke="#1C1C1E" strokeWidth="1" fill="none" strokeLinecap="round" />
+            </svg>
+          </div>
+          {isNight && !isHoverMood && (
+            <span className="ilot-anim-zzz text-[9px] font-semibold tracking-wider text-sky-200/70">
+              zZ
+            </span>
+          )}
+          {headphonesBadge}
+        </div>
+      );
+    }
+
+    if (mode === 'tux') {
+      return (
+        <div className="flex items-center gap-1.5" aria-label="Pingouin Tux">
+          <svg width="20" height="20" viewBox="0 0 22 22" className="ilot-anim-tux">
+            <ellipse cx="7.4" cy="18.6" rx="2.6" ry="1.5" fill="#FF9F0A" />
+            <ellipse cx="14.6" cy="18.6" rx="2.6" ry="1.5" fill="#FF9F0A" />
+            <ellipse cx="11" cy="12.4" rx="6.6" ry="6.2" fill="#23262E" />
+            <circle cx="11" cy="6.8" r="4.6" fill="#23262E" />
+            <ellipse cx="11" cy="12.8" rx="4.4" ry="4.5" fill="#F5F5F7" />
+            <g className="ilot-anim-blink" style={{ transformOrigin: '11px 6.3px' }}>
+              <circle cx="9.2" cy="6.3" r="1.35" fill="#FFFFFF" />
+              <circle cx="9.4" cy="6.3" r="0.7" fill="#09090B" />
+              <circle cx="12.8" cy="6.3" r="1.35" fill="#FFFFFF" />
+              <circle cx="12.6" cy="6.3" r="0.7" fill="#09090B" />
+            </g>
+            <path d="M8.9 8.1 L13.1 8.1 L11 10.2 Z" fill="#FF9F0A" />
           </svg>
+          {headphonesBadge}
+        </div>
+      );
+    }
+
+    if (mode === 'cloud') {
+      return (
+        <div className="flex items-center gap-1.5" aria-label="Nuage flottant">
+          <svg width="28" height="19" viewBox="0 0 30 20" className="overflow-visible">
+            {isNight ? (
+              <g>
+                <circle cx="21" cy="7" r="4.2" fill="#DCE8FF" opacity="0.9" />
+                <circle cx="22.8" cy="5.8" r="3.6" fill={config.surfaceColor} />
+              </g>
+            ) : (
+              <circle cx="21" cy="7" r="4.2" fill="#FFBE2E" opacity="0.95" />
+            )}
+            <g className="ilot-anim-cloud">
+              <circle cx="9.5" cy="12.2" r="4" fill="#F5F7FA" />
+              <circle cx="14.5" cy="9.5" r="5" fill="#F5F7FA" />
+              <circle cx="19.5" cy="12.4" r="3.6" fill="#F5F7FA" />
+              <rect x="9.5" y="12.2" width="10" height="4" fill="#F5F7FA" />
+            </g>
+          </svg>
+          {headphonesBadge}
+        </div>
+      );
+    }
+
+    if (mode === 'hourglass') {
+      return (
+        <div className="flex items-center gap-1.5" aria-label="Sablier zen">
+          <svg width="16" height="18" viewBox="0 0 18 20" className="ilot-anim-hourglass">
+            <path
+              d="M4 2 L14 2 L10.2 10 L14 18 L4 18 L7.8 10 Z"
+              fill="none"
+              stroke="rgba(255,255,255,0.82)"
+              strokeWidth="1.3"
+              strokeLinejoin="round"
+            />
+            <path d="M5.7 4.2 L12.3 4.2 L9 9.1 Z" fill="#FFAD33" />
+            <path d="M5.4 17 L12.6 17 L9 12.6 Z" fill="#FFAD33" />
+            <line x1="9" y1="9.6" x2="9" y2="12.8" stroke="#FFAD33" strokeWidth="1" />
+          </svg>
+        </div>
+      );
+    }
+
+    if (mode === 'plant') {
+      const stage = Math.min(4, Math.max(0, focusSessionsCompleted % 5));
+      return (
+        <div className="flex items-center gap-1.5" aria-label={`Mini-plante stade ${stage + 1}`}>
+          <svg width="20" height="20" viewBox="0 0 22 22">
+            {/* Pot */}
+            <path d="M6.4 13.5 L15.6 13.5 L14.2 19.2 L7.8 19.2 Z" fill="#D97347" />
+            <rect x="5.6" y="12.2" width="10.8" height="1.8" rx="0.6" fill="#EB8B5D" />
+            <g className="ilot-anim-plant">
+              {stage === 0 && <circle cx="11" cy="11.2" r="1.7" fill="#B5894A" />}
+              {stage >= 1 && (
+                <line
+                  x1="11"
+                  y1="12.2"
+                  x2="11"
+                  y2={stage === 1 ? 8.2 : stage === 2 ? 6.6 : stage === 3 ? 5.2 : 4.2}
+                  stroke="#30D158"
+                  strokeWidth="1.6"
+                  strokeLinecap="round"
+                />
+              )}
+              {stage >= 1 && (
+                <>
+                  <ellipse cx="8.2" cy={stage === 1 ? 9.5 : 8.5} rx="2.4" ry="1.3" transform={`rotate(-28 8.2 ${stage === 1 ? 9.5 : 8.5})`} fill="#30D158" />
+                  <ellipse cx="13.8" cy={stage === 1 ? 9.5 : 8.5} rx="2.4" ry="1.3" transform={`rotate(28 13.8 ${stage === 1 ? 9.5 : 8.5})`} fill="#30D158" />
+                </>
+              )}
+              {stage >= 3 && (
+                <>
+                  <ellipse cx="8.6" cy="5.8" rx="2.1" ry="1.15" transform="rotate(-35 8.6 5.8)" fill="#52E577" />
+                  <ellipse cx="13.4" cy="5.8" rx="2.1" ry="1.15" transform="rotate(35 13.4 5.8)" fill="#52E577" />
+                </>
+              )}
+              {stage >= 4 && (
+                <g>
+                  <circle cx="11" cy="3.6" r="2.6" fill="#FF6B9D" />
+                  <circle cx="11" cy="3.6" r="1.05" fill="#FFE047" />
+                </g>
+              )}
+            </g>
+          </svg>
+        </div>
+      );
+    }
+
+    if (mode === 'binary-clock') {
+      const hh = now.getHours();
+      const mm = now.getMinutes();
+      const cols = [
+        { val: Math.floor(hh / 10), bits: 2 },
+        { val: hh % 10, bits: 4 },
+        { val: Math.floor(mm / 10), bits: 3 },
+        { val: mm % 10, bits: 4 },
+      ];
+      return (
+        <div
+          className="flex items-end gap-1.5"
+          aria-label={`Horloge binaire ${formatClock(now, '24h', false)}`}
+          title={formatClock(now, '24h', false)}
+        >
+          {cols.map((col, ci) => (
+            <div key={ci} className="flex flex-col-reverse gap-[2.5px]">
+              {Array.from({ length: col.bits }, (_, b) => {
+                const on = Boolean((col.val >> b) & 1);
+                return (
+                  <span
+                    key={b}
+                    className="h-[3.5px] w-[3.5px] rounded-full transition-colors duration-300"
+                    style={{
+                      backgroundColor: on ? config.accentColor : 'rgba(255,255,255,0.2)',
+                    }}
+                  />
+                );
+              })}
+            </div>
+          ))}
+        </div>
+      );
+    }
+
+    if (mode === 'day-progress') {
+      const pct = Math.round(
+        ((now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds()) / 86400) * 100
+      );
+      return (
+        <div className="flex w-full max-w-[116px] items-center gap-2 px-1" aria-label={`Journée à ${pct}%`}>
+          <div className="h-[4px] flex-1 overflow-hidden rounded-full bg-white/20">
+            <div
+              className="h-full rounded-full transition-all duration-500"
+              style={{ width: `${Math.max(2, pct)}%`, backgroundColor: config.accentColor }}
+            />
+          </div>
+          <span className="shrink-0 text-[10.5px] font-semibold tabular-nums text-white/85">
+            {pct}%
+          </span>
         </div>
       );
     }
@@ -588,7 +858,7 @@ export function DynamicIsland({
       }}
     >
       {/* Oreilles concaves façon encoche MacBook Pro */}
-      {isNotch && config.earSize > 0 && (
+      {isNotch && !isLockView && config.earSize > 0 && (
         <>
           <svg
             aria-hidden="true"
@@ -622,7 +892,7 @@ export function DynamicIsland({
         className="relative overflow-hidden text-white outline-none focus-visible:ring-2 focus-visible:ring-[#0A84FF]"
         style={{
           width: `${targetWidth}px`,
-          minHeight: showExpanded ? undefined : `${isLockView ? 28 : config.compactHeight}px`,
+          minHeight: showExpanded ? undefined : `${isLockView ? 28 : compactH}px`,
           backgroundColor: bgColor,
           borderRadius: isLockView
             ? '9999px'
@@ -651,7 +921,7 @@ export function DynamicIsland({
         {!isLockView && !showExpanded && (
           <div
             className="flex w-full items-center px-2.5"
-            style={{ height: `${config.compactHeight}px` }}
+            style={{ height: `${compactH}px` }}
           >
             {activeState === 'osd' ? (
               <div className="flex w-full items-center gap-2.5 px-1">
@@ -670,16 +940,23 @@ export function DynamicIsland({
                   {Math.round(osdLevel)}%
                 </span>
               </div>
-            ) : activeState === 'notification' && activeAlert ? (
-              <div className="flex w-full items-center gap-2 overflow-hidden px-0.5">
-                <AlertGlyph kind={activeAlert.kind} />
-                <span className="truncate text-[11.5px] font-semibold text-white">
-                  {activeAlert.title}
-                </span>
-                <span className="ml-auto shrink-0 text-[10.5px] text-white/55">
-                  {activeAlert.subtitle}
-                </span>
-              </div>
+            ) : activeState === 'notification' ? (
+              activeAlert ? (
+                <div className="flex w-full items-center gap-2 overflow-hidden px-0.5">
+                  <AlertGlyph kind={activeAlert.kind} />
+                  <span className="truncate text-[11.5px] font-semibold text-white">
+                    {activeAlert.title}
+                  </span>
+                  <span className="ml-auto shrink-0 text-[10.5px] text-white/55">
+                    {activeAlert.subtitle}
+                  </span>
+                </div>
+              ) : (
+                <div className="flex w-full items-center justify-center gap-1.5 text-[11.5px] text-white/65">
+                  <Bell className="h-3.5 w-3.5 text-white/50" />
+                  <span>{alertHistory.length > 0 ? `${alertHistory.length} alerte(s)` : 'Aucune alerte'}</span>
+                </div>
+              )
             ) : activeState === 'timer' && timerRunning ? (
               <div className="flex w-full items-center justify-center gap-2">
                 <span className="h-2 w-2 rounded-full bg-[#FF9F0A]" />
@@ -695,8 +972,8 @@ export function DynamicIsland({
                   alt={track.album}
                   className="shrink-0 rounded-[5px] object-cover"
                   style={{
-                    width: `${Math.max(16, Math.min(24, config.compactHeight - 10))}px`,
-                    height: `${Math.max(16, Math.min(24, config.compactHeight - 10))}px`,
+                    width: `${Math.max(16, Math.min(22, compactH - 10))}px`,
+                    height: `${Math.max(16, Math.min(22, compactH - 10))}px`,
                   }}
                 />
                 {config.compactShowTitle && (
@@ -709,6 +986,20 @@ export function DynamicIsland({
             ) : (
               <div className="flex w-full items-center justify-center">
                 {renderIdle()}
+              </div>
+            )}
+            {config.dayProgressBar && activeState === 'idle' && (
+              <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] bg-white/10">
+                <div
+                  className="h-full transition-all duration-500"
+                  style={{
+                    width: `${Math.max(
+                      2,
+                      ((now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds()) / 86400) * 100
+                    )}%`,
+                    backgroundColor: config.accentColor,
+                  }}
+                />
               </div>
             )}
           </div>
@@ -754,6 +1045,17 @@ export function DynamicIsland({
                       const rect = e.currentTarget.getBoundingClientRect();
                       const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
                       onSeekTrack(Math.round(ratio * track.durationSec));
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'ArrowRight') {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        onSeekTrack(Math.min(track.durationSec, Math.round(trackPosSec + 5)));
+                      } else if (e.key === 'ArrowLeft') {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        onSeekTrack(Math.max(0, Math.round(trackPosSec - 5)));
+                      }
                     }}
                     className="group relative h-2 w-full cursor-pointer py-0.5"
                   >
@@ -1157,7 +1459,7 @@ export function DynamicIsland({
       </div>
 
       {/* Oreille droite */}
-      {isNotch && config.earSize > 0 && (
+      {isNotch && !isLockView && config.earSize > 0 && (
         <svg
           aria-hidden="true"
           width={config.earSize}
@@ -1183,10 +1485,10 @@ export function DynamicIsland({
           title="Ouvrir le minuteur actif"
           className="ml-2 flex shrink-0 items-center justify-center rounded-full transition hover:scale-105"
           style={{
-            width: `${Math.max(24, config.compactHeight - 2)}px`,
-            height: `${Math.max(24, config.compactHeight - 2)}px`,
+            width: `${Math.max(24, compactH - 4)}px`,
+            height: `${Math.max(24, compactH - 4)}px`,
             backgroundColor: bgColor,
-            marginTop: '1px',
+            marginTop: '2px',
           }}
         >
           <svg width="16" height="16" viewBox="0 0 18 18">

@@ -52,6 +52,10 @@ interface ConfiguratorProps {
   onImportJson: (text: string) => void;
   onCopyShareLink: () => void;
   onPreviewState: (state: IslandState, expanded?: boolean) => void;
+  companionMoodOverride: 'auto' | 'day' | 'night' | 'hover';
+  onCompanionMoodOverride: (mood: 'auto' | 'day' | 'night' | 'hover') => void;
+  focusSessionsCompleted: number;
+  onIncrementFocusSession: () => void;
 }
 
 function Toggle({
@@ -81,7 +85,7 @@ function Toggle({
         }`}
       >
         <span
-          className={`absolute top-0.5 h-4 w-4 rounded-full bg-white transition-transform ${
+          className={`absolute left-0 top-0.5 h-4 w-4 rounded-full bg-white transition-transform ${
             checked ? 'translate-x-[18px]' : 'translate-x-0.5'
           }`}
         />
@@ -184,6 +188,10 @@ export function Configurator({
   onImportJson,
   onCopyShareLink,
   onPreviewState,
+  companionMoodOverride,
+  onCompanionMoodOverride,
+  focusSessionsCompleted,
+  onIncrementFocusSession,
 }: ConfiguratorProps) {
   const [mode, setMode] = useState<'simple' | 'advanced'>('simple');
   const [search, setSearch] = useState('');
@@ -358,7 +366,7 @@ export function Configurator({
         <Section
           title="Mode repos & compagnons"
           sectionId="idle"
-          keywords="repos chat yeux mochi kawaii kaomoji orbite heure date batterie météo cpu ram sites texte rebours minimal ambient pulse aurora stereo wave"
+          keywords="repos chat yeux mochi tux pingouin nuage sablier plante focus kawaii kaomoji orbite heure binaire journée progression date batterie météo cpu ram sites texte rebours minimal ambient pulse aurora stereo wave"
           search={search}
           onReset={onResetSection}
         >
@@ -503,6 +511,75 @@ export function Configurator({
               />
             </div>
           )}
+
+          <div className="space-y-1.5 border-t border-white/[0.06] pt-2.5">
+            <Toggle
+              label="Compagnons réactifs"
+              hint="Nuit (zZ), soleil (lunettes), survol (clin d’œil) et casque si musique."
+              checked={config.reactiveCompanions}
+              onChange={(v) => {
+                onChange({ reactiveCompanions: v });
+                onPreviewState('idle', false);
+              }}
+            />
+
+            {config.reactiveCompanions && ['cat', 'mochi', 'eyes', 'tux', 'cloud'].includes(config.idleContent) && (
+              <div className="flex gap-1 pt-0.5 text-[11px]">
+                {(
+                  [
+                    ['auto', 'Auto'],
+                    ['day', 'Jour'],
+                    ['night', 'Nuit'],
+                    ['hover', 'Survol'],
+                  ] as const
+                ).map(([id, label]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => {
+                      onCompanionMoodOverride(id);
+                      onPreviewState('idle', false);
+                    }}
+                    className={`flex-1 rounded-md py-1 transition ${
+                      companionMoodOverride === id
+                        ? 'bg-white font-medium text-[#08090C]'
+                        : 'bg-white/[0.06] text-white/65 hover:text-white'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {config.idleContent === 'plant' && (
+              <div className="flex items-center justify-between rounded-lg bg-white/[0.04] px-2.5 py-2 text-[11.5px]">
+                <span className="text-white/70">
+                  Stade {(focusSessionsCompleted % 5) + 1}/5 · {focusSessionsCompleted} session{focusSessionsCompleted > 1 ? 's' : ''}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onIncrementFocusSession();
+                    onPreviewState('idle', false);
+                  }}
+                  className="rounded-md bg-emerald-500/20 px-2 py-1 font-medium text-emerald-300 hover:bg-emerald-500/30"
+                >
+                  +1 pousse Focus
+                </button>
+              </div>
+            )}
+
+            <Toggle
+              label="Barre progression journée (2 px)"
+              hint="Ligne fine discrète en bas de l’îlot au repos (00:00 → 24:00)."
+              checked={config.dayProgressBar}
+              onChange={(v) => {
+                onChange({ dayProgressBar: v });
+                onPreviewState('idle', false);
+              }}
+            />
+          </div>
         </Section>
 
         {/* 2. TAILLE & GÉOMÉTRIE */}
@@ -791,7 +868,42 @@ export function Configurator({
           )}
         </Section>
 
-        {/* 7. ALERTES & HEURES SILENCIEUSES */}
+        {/* 7. BATTERIE INTELLIGENTE & ALERTES */}
+        <Section
+          title="Batterie intelligente"
+          sectionId="alerts"
+          keywords="batterie charge décharge seuil alerte intelligente 80 20 préserver"
+          search={search}
+          onReset={onResetSection}
+        >
+          <Toggle
+            label="Alerte charge & décharge intelligente"
+            hint="Déclenchement unique avec hystérésis de 5 % pour préserver la batterie."
+            checked={config.smartBatteryAlert}
+            onChange={(v) => onChange({ smartBatteryAlert: v })}
+          />
+          {config.smartBatteryAlert && (
+            <>
+              <Slider
+                label="Seuil charge haute (débrancher)"
+                value={config.batteryChargeLimitPct}
+                min={60}
+                max={95}
+                unit=" %"
+                onChange={(v) => onChange({ batteryChargeLimitPct: v })}
+              />
+              <Slider
+                label="Seuil décharge basse (recharger)"
+                value={config.batteryDischargeLowPct}
+                min={10}
+                max={35}
+                unit=" %"
+                onChange={(v) => onChange({ batteryDischargeLowPct: v })}
+              />
+            </>
+          )}
+        </Section>
+
         {(mode === 'advanced' || search.trim() !== '') && (
           <Section
             title="Alertes & heures silencieuses"

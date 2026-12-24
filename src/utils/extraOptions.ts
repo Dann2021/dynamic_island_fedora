@@ -64,6 +64,8 @@ export const EXTRA_OPTIONS: ExtraOption[] = [
   }),
 
   o('Repos', 'kaomoji-choice', 'Humeur kawaii', 'smile', { configKey: 'kaomojiChoice' }),
+  o('Repos', 'reactive-companions', 'Compagnons réactifs (nuit, soleil, survol, casque)', true, { configKey: 'reactiveCompanions' }),
+  o('Repos', 'day-progress-bar', 'Barre discrète de progression de la journée (2 px)', false, { configKey: 'dayProgressBar' }),
   o('Repos', 'custom-idle-text', 'Texte libre au repos', 'En mode flow', { configKey: 'customIdleText' }),
   o('Repos', 'countdown-label', 'Titre du compte à rebours', 'Pause', { configKey: 'countdownLabel' }),
   o('Repos', 'countdown-target-iso', 'Échéance (ISO)', '', { configKey: 'countdownTargetIso' }),
@@ -112,6 +114,9 @@ export const EXTRA_OPTIONS: ExtraOption[] = [
   o('Alertes', 'enable-mem-alert', 'Alerte mémoire élevée (opt-in)', false, { configKey: 'enableMemAlert' }),
   o('Alertes', 'enable-download-alert', 'Avancement des téléchargements', false, { configKey: 'enableDownloadAlert' }),
   o('Alertes', 'enable-color-picker-toast', 'Sélecteur de couleur / Copié', true, { configKey: 'enableColorPickerToast' }),
+  o('Alertes', 'smart-battery-alert', 'Alerte charge et décharge intelligente', true, { configKey: 'smartBatteryAlert' }),
+  o('Alertes', 'battery-charge-limit', 'Seuil d’alerte charge haute (%)', 80, { min: 60, max: 95, configKey: 'batteryChargeLimitPct' }),
+  o('Alertes', 'battery-discharge-low', 'Seuil d’alerte décharge basse (%)', 20, { min: 10, max: 35, configKey: 'batteryDischargeLowPct' }),
 
   o('Surveillance', 'monitored-sites', 'Sites à surveiller (séparés par des virgules)', '', { configKey: 'monitoredSites' }),
   o('Surveillance', 'health-interval-minutes', 'Intervalle de vérification (min)', 5, { min: 1, max: 60, configKey: 'healthIntervalMinutes' }),

@@ -10,7 +10,7 @@ const COMMANDS = [
   {
     id: 'unzip',
     title: '1. Extraire l’archive téléchargée',
-    code: `unzip -o ~/Téléchargements/${EXTENSION_UUID}-v14.zip -d /tmp/ilot-v14 && cd /tmp/ilot-v14`,
+    code: `unzip -o ~/Téléchargements/${EXTENSION_UUID}-v15.zip -d /tmp/ilot-v15 && cd /tmp/ilot-v15`,
   },
   {
     id: 'install',
@@ -69,7 +69,7 @@ export function InstallGuide({ onDownloadZip }: InstallGuideProps) {
           className="inline-flex items-center gap-2 rounded-full bg-white px-4 py-2 text-sm font-semibold text-[#08090C] hover:bg-white/90"
         >
           <Download className="h-4 w-4" />
-          <span>Télécharger v14 (.zip)</span>
+          <span>Télécharger v15 (.zip)</span>
         </button>
       </div>
 

@@ -38,7 +38,7 @@ export function Header({
           <span className="font-[var(--font-display)] text-[15px] font-semibold tracking-tight text-white">
             Îlot
           </span>
-          <span className="hidden text-xs text-white/40 sm:inline">v14 · Fedora GNOME 50</span>
+          <span className="hidden text-xs text-white/40 sm:inline">v15 · Fedora GNOME 50</span>
         </button>
 
         <nav

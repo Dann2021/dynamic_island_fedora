@@ -4151,7 +4151,7 @@ UUID="${EXTENSION_UUID}"
 TARGET_DIR="\${HOME}/.local/share/gnome-shell/extensions/\${UUID}"
 SCRIPT_DIR="$(cd "$(dirname "\${BASH_SOURCE[0]}")" && pwd)"
 
-echo "Installation de Îlot v13 (\${UUID})..."
+echo "Installation de Îlot v15 (\${UUID})..."
 if command -v gnome-shell >/dev/null 2>&1; then
   echo "Version détectée : $(gnome-shell --version)"
 else
@@ -4177,8 +4177,8 @@ glib-compile-schemas "\${TARGET_DIR}/schemas"
 
 if command -v gsettings >/dev/null 2>&1; then
   gsettings --schemadir "\${TARGET_DIR}/schemas" set ${EXTENSION_SCHEMA_ID} hide-default-clock ${hideClock} || true
-  CURR_W="$(gsettings --schemadir "\${TARGET_DIR}/schemas" get ${EXTENSION_SCHEMA_ID} compact-width 2>/dev/null || echo 168)"
-  if [ "\${CURR_W}" -lt 130 ] 2>/dev/null; then
+  CURR_W="$(gsettings --schemadir "\${TARGET_DIR}/schemas" get ${EXTENSION_SCHEMA_ID} compact-width 2>/dev/null | tr -dc '0-9' || true)"
+  if [ -n "\${CURR_W}" ] && [ "\${CURR_W}" -lt 130 ] 2>/dev/null; then
     gsettings --schemadir "\${TARGET_DIR}/schemas" set ${EXTENSION_SCHEMA_ID} compact-width 130 || true
   fi
 fi
@@ -4192,7 +4192,7 @@ echo ""
 echo "Installation terminée dans : \${TARGET_DIR}"
 echo "Astuce police style Apple : sudo dnf install -y rsms-inter-fonts"
 if [ "\${XDG_SESSION_TYPE:-}" = "wayland" ]; then
-  echo "Sur Fedora Wayland : déconnectez-vous puis reconnectez-vous pour charger Îlot v13."
+  echo "Sur Fedora Wayland : déconnectez-vous puis reconnectez-vous pour charger Îlot v15."
   echo "Vérification après reconnexion : gnome-extensions info \${UUID}"
 else
   echo "Sur X11 : appuyez sur Alt+F2, tapez 'r', puis Entrée."
@@ -4271,5 +4271,5 @@ export function generateAllExtensionFiles(config: IslandConfig): GeneratedFile[]
 }
 
 export function getFedoraInstallCommand(): string {
-  return `rm -rf /tmp/ilot && mkdir -p /tmp/ilot && unzip -o ~/Téléchargements/${EXTENSION_UUID}.zip -d /tmp/ilot && bash /tmp/ilot/install.sh`;
+  return `rm -rf /tmp/ilot && mkdir -p /tmp/ilot && unzip -o ~/Téléchargements/${EXTENSION_UUID}-v15.zip -d /tmp/ilot && bash /tmp/ilot/install.sh`;
 }

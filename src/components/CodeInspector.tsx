@@ -30,7 +30,7 @@ export function CodeInspector({ config }: CodeInspectorProps) {
       <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="font-[var(--font-display)] text-2xl font-semibold tracking-tight text-white">
-            Fichiers générés · Îlot v14
+            Fichiers générés · Îlot v15
           </h1>
           <p className="mt-1 text-sm text-white/55">
             {files.length} fichiers prêts pour Fedora 44 / GNOME Shell 50 (incluant activities.js, lock.js, ilot-shell.sh et les 18 icônes SVG).

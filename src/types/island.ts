@@ -50,6 +50,12 @@ export type IdleContentMode =
   | 'mochi'
   | 'kaomoji'
   | 'orbit'
+  | 'tux'
+  | 'cloud'
+  | 'hourglass'
+  | 'plant'
+  | 'binary-clock'
+  | 'day-progress'
   | 'clock'
   | 'date'
   | 'battery'
@@ -152,6 +158,8 @@ export interface IslandConfig {
   scrollAction: ScrollActionId;
   idleContent: IdleContentMode;
   kaomojiChoice: KaomojiId;
+  reactiveCompanions: boolean;
+  dayProgressBar: boolean;
   customIdleText: string;
   countdownLabel: string;
   countdownTargetIso: string;
@@ -197,6 +205,9 @@ export interface IslandConfig {
   enableCalendarAlert: boolean;
   calendarLeadMinutes: number;
   enableColorPickerToast: boolean;
+  smartBatteryAlert: boolean;
+  batteryChargeLimitPct: number;
+  batteryDischargeLowPct: number;
 
   // Surveillance (désactivée par défaut)
   monitoredSites: string;
@@ -246,7 +257,18 @@ export interface DemoTrack {
 
 export interface SimulatedAlert {
   id: string;
-  kind: 'command' | 'usb' | 'dnd' | 'bluetooth' | 'vpn' | 'capslock' | 'copy' | 'network' | 'screenshot';
+  kind:
+    | 'command'
+    | 'usb'
+    | 'dnd'
+    | 'bluetooth'
+    | 'vpn'
+    | 'capslock'
+    | 'copy'
+    | 'network'
+    | 'screenshot'
+    | 'battery-high'
+    | 'battery-low';
   title: string;
   subtitle: string;
   time: string;

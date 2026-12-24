@@ -1,4 +1,4 @@
-// Préférences GTK4 / Libadwaita pour Îlot v14 (Fedora GNOME 50)
+// Préférences GTK4 / Libadwaita pour Îlot v15 (Fedora GNOME 50)
 
 import Adw from 'gi://Adw';
 import Gio from 'gi://Gio';
@@ -126,6 +126,10 @@ export default class IlotPreferences extends ExtensionPreferences {
             ['mochi', 'Mochi rebondissant (mignon)'],
             ['kaomoji', 'Humeur kawaii'],
             ['orbit', 'Orbite mini'],
+            ['tux', 'Pingouin Tux (mignon)'],
+            ['cloud', 'Nuage flottant'],
+            ['hourglass', 'Sablier zen'],
+            ['plant', 'Mini-plante (Focus)'],
             ['ambient', 'Présence vivante'],
             ['pulse', 'Pouls doux'],
             ['aurora', 'Aurore'],
@@ -133,14 +137,21 @@ export default class IlotPreferences extends ExtensionPreferences {
             ['wave', 'Onde centrale'],
             ['dot', 'Orbe'],
             ['clock', 'Heure'],
+            ['binary-clock', 'Horloge binaire'],
+            ['day-progress', 'Progression de la journée'],
             ['date', 'Date et heure'],
             ['battery', 'Batterie'],
             ['countdown', 'Compte à rebours'],
             ['custom-text', 'Texte libre'],
             ['cpu', 'Processeur (opt-in)'],
             ['memory', 'Mémoire (opt-in)'],
+            ['sites', 'État de mes sites (opt-in)'],
+            ['weather', 'Météo (opt-in)'],
             ['minimal', 'Noir pur'],
         ], 'Affiché lorsqu’aucune activité n’est en cours.');
+
+        bindToggle(idleGroup, 'reactive-companions', 'Compagnons réactifs', 'Nuit (zZ), soleil (lunettes), survol (clin d’œil) et casque audio.');
+        bindToggle(idleGroup, 'day-progress-bar', 'Barre discrète de la journée', 'Ligne fine de 2 px en bas de l’îlot au repos.');
 
         const textRow = new Adw.EntryRow({title: 'Texte libre au repos'});
         settings.bind('custom-idle-text', textRow, 'text', Gio.SettingsBindFlags.DEFAULT);
@@ -179,6 +190,15 @@ export default class IlotPreferences extends ExtensionPreferences {
         bindToggle(modulesGroup, 'enable-adaptive-color', 'Couleur adaptative de la pochette');
         bindToggle(modulesGroup, 'enable-privacy-bt', 'Confidentialité et Bluetooth', 'Points micro/caméra et casque');
         bindToggle(modulesGroup, 'enable-live-activities', 'Activités en direct', 'Capture, batterie et Pomodoro');
+
+        const batteryGroup = new Adw.PreferencesGroup({
+            title: 'Batterie intelligente',
+            description: 'Préserve la batterie avec une alerte de charge haute et de décharge basse.',
+        });
+        modulesPage.add(batteryGroup);
+        bindToggle(batteryGroup, 'smart-battery-alert', 'Alertes charge & décharge', 'Déclenchement unique avec hystérésis de 5 %.');
+        bindSpin(batteryGroup, 'battery-charge-limit', 'Seuil de charge haute (%)', 60, 95, 1);
+        bindSpin(batteryGroup, 'battery-discharge-low', 'Seuil de décharge basse (%)', 10, 35, 1);
 
         // ── Page 4 : Avancé (injecté par le générateur) ───────────────────
         const advanced = new Adw.PreferencesPage({

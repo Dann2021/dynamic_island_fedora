@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   BatteryCharging,
+  BatteryWarning,
   Bluetooth,
   Copy,
   Maximize2,
@@ -77,6 +78,8 @@ interface DesktopPreviewProps {
   onCopyColor: (hex: string) => void;
   focusMode: boolean;
   onToggleFocusMode: () => void;
+  companionMoodOverride: 'auto' | 'day' | 'night' | 'hover';
+  focusSessionsCompleted: number;
 }
 
 export function DesktopPreview({
@@ -115,6 +118,8 @@ export function DesktopPreview({
   onCopyColor,
   focusMode,
   onToggleFocusMode,
+  companionMoodOverride,
+  focusSessionsCompleted,
 }: DesktopPreviewProps) {
   const [now, setNow] = useState(() => new Date());
   const [pointerOffset, setPointerOffset] = useState({ x: 0, y: 0 });
@@ -164,7 +169,7 @@ export function DesktopPreview({
                   onStateChange(tab.id);
                   if (tab.id === 'lock' || tab.id === 'osd' || tab.id === 'idle') {
                     onExpandedChange(false);
-                  } else if (tab.id === 'hub' || tab.id === 'shelf' || tab.id === 'timer') {
+                  } else if (tab.id === 'hub' || tab.id === 'shelf' || tab.id === 'timer' || tab.id === 'notification') {
                     onExpandedChange(true);
                   }
                 }}
@@ -272,6 +277,9 @@ export function DesktopPreview({
             onCopyColor={onCopyColor}
             dualActivityActive={dualActivityActive}
             pointerOffset={pointerOffset}
+            companionMoodOverride={companionMoodOverride}
+            focusSessionsCompleted={focusSessionsCompleted}
+            musicPlayingInBg={isPlaying && activeState === 'idle'}
             now={now}
           />
         </div>
@@ -350,6 +358,34 @@ export function DesktopPreview({
           >
             <Copy className="h-3 w-3" />
             <span>Copié</span>
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              onTriggerAlert({
+                kind: 'battery-high',
+                title: `Charge à ${config.batteryChargeLimitPct} %`,
+                subtitle: 'Débranchez',
+              })
+            }
+            className="inline-flex items-center gap-1 text-emerald-300/85 hover:text-emerald-200"
+          >
+            <BatteryCharging className="h-3 w-3" />
+            <span>Charge {config.batteryChargeLimitPct}%</span>
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              onTriggerAlert({
+                kind: 'battery-low',
+                title: `Batterie à ${config.batteryDischargeLowPct} %`,
+                subtitle: 'Chargeur',
+              })
+            }
+            className="inline-flex items-center gap-1 text-amber-300/85 hover:text-amber-200"
+          >
+            <BatteryWarning className="h-3 w-3" />
+            <span>Décharge {config.batteryDischargeLowPct}%</span>
           </button>
         </div>
 

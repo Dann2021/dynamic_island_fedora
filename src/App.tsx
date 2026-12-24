@@ -104,6 +104,8 @@ export function App() {
 
   const [activeState, setActiveState] = useState<IslandState>('idle');
   const [expanded, setExpanded] = useState(false);
+  const [companionMoodOverride, setCompanionMoodOverride] = useState<'auto' | 'day' | 'night' | 'hover'>('auto');
+  const [focusSessionsCompleted, setFocusSessionsCompleted] = useState(2);
 
   const [trackIndex, setTrackIndex] = useState(0);
   const [isPlaying, setIsPlaying] = useState(true);
@@ -143,20 +145,25 @@ export function App() {
     }
   }, [config]);
 
+  const configRef = useRef(config);
+  configRef.current = config;
+  const timerRemainingRef = useRef(timerRemainingSec);
+  timerRemainingRef.current = timerRemainingSec;
+
   useEffect(() => {
     const id = window.setInterval(() => {
       if (isPlaying) {
         setTrackPosSec((p) => (p + 1 >= currentTrack.durationSec ? 0 : p + 1));
       }
       if (timerRunning) {
-        setTimerRemainingSec((t) => {
-          if (t <= 1) {
-            setTimerRunning(false);
-            notify('Minuteur terminé !');
-            return 0;
-          }
-          return t - 1;
-        });
+        if (timerRemainingRef.current <= 1) {
+          setTimerRunning(false);
+          setTimerRemainingSec(0);
+          setFocusSessionsCompleted((n) => n + 1);
+          notify('Minuteur terminé ! Votre plante a poussé.');
+        } else {
+          setTimerRemainingSec((t) => Math.max(0, t - 1));
+        }
       }
       if (stopwatchRunning) {
         setStopwatchSec((s) => s + 1);
@@ -173,35 +180,41 @@ export function App() {
   }, []);
 
   const updateConfig = useCallback((patch: Partial<IslandConfig>) => {
-    setConfig((prev) => {
-      const next = sanitizeConfig({
-        ...prev,
-        ...patch,
-        activeProfile: patch.activeProfile ?? 'custom',
-      });
-      setHistory((h) => ({
-        past: [...h.past.slice(-24), prev],
-        future: [],
-      }));
-      return next;
+    const prev = configRef.current;
+    const next = sanitizeConfig({
+      ...prev,
+      ...patch,
+      activeProfile: patch.activeProfile ?? 'custom',
     });
+    configRef.current = next;
+    setConfig(next);
+    setHistory((h) => ({
+      past: [...h.past.slice(-24), prev],
+      future: [],
+    }));
   }, []);
 
   const handleUndo = () => {
-    setHistory((h) => {
-      if (h.past.length === 0) return h;
-      const previous = h.past[h.past.length - 1];
-      setConfig(previous);
-      return { past: h.past.slice(0, -1), future: [config, ...h.future.slice(0, 24)] };
+    if (history.past.length === 0) return;
+    const previous = history.past[history.past.length - 1];
+    const current = configRef.current;
+    configRef.current = previous;
+    setConfig(previous);
+    setHistory({
+      past: history.past.slice(0, -1),
+      future: [current, ...history.future.slice(0, 24)],
     });
   };
 
   const handleRedo = () => {
-    setHistory((h) => {
-      if (h.future.length === 0) return h;
-      const next = h.future[0];
-      setConfig(next);
-      return { past: [...h.past.slice(-24), config], future: h.future.slice(1) };
+    if (history.future.length === 0) return;
+    const next = history.future[0];
+    const current = configRef.current;
+    configRef.current = next;
+    setConfig(next);
+    setHistory({
+      past: [...history.past.slice(-24), current],
+      future: history.future.slice(1),
     });
   };
 
@@ -244,7 +257,7 @@ export function App() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'ilot-v14-config.json';
+    a.download = 'ilot-v15-config.json';
     a.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     notify('Configuration JSON exportée.');
@@ -403,6 +416,8 @@ export function App() {
                 onCopyColor={handleCopyColor}
                 focusMode={focusMode}
                 onToggleFocusMode={() => setFocusMode((f) => !f)}
+                companionMoodOverride={companionMoodOverride}
+                focusSessionsCompleted={focusSessionsCompleted}
               />
             </div>
 
@@ -426,6 +441,10 @@ export function App() {
                 setActiveState(st);
                 if (typeof exp === 'boolean') setExpanded(exp);
               }}
+              companionMoodOverride={companionMoodOverride}
+              onCompanionMoodOverride={setCompanionMoodOverride}
+              focusSessionsCompleted={focusSessionsCompleted}
+              onIncrementFocusSession={() => setFocusSessionsCompleted((n) => n + 1)}
             />
           </div>
         </main>

@@ -79,6 +79,8 @@ export const DEFAULT_CONFIG: IslandConfig = {
   scrollAction: 'volume',
   idleContent: 'cat',
   kaomojiChoice: 'smile',
+  reactiveCompanions: true,
+  dayProgressBar: false,
   customIdleText: 'En mode flow',
   countdownLabel: 'Pause',
   countdownTargetIso: '',
@@ -124,6 +126,9 @@ export const DEFAULT_CONFIG: IslandConfig = {
   enableCalendarAlert: true,
   calendarLeadMinutes: 10,
   enableColorPickerToast: true,
+  smartBatteryAlert: true,
+  batteryChargeLimitPct: 80,
+  batteryDischargeLowPct: 20,
 
   // Surveillance opt-in (vide / sobre par défaut)
   monitoredSites: '',
@@ -227,6 +232,10 @@ export const IDLE_MODE_OPTIONS: Array<{
   { id: 'mochi', label: 'Mochi rebondissant', shortLabel: 'Mochi', group: 'Compagnons', description: 'Petite bouille ronde qui respire au calme' },
   { id: 'kaomoji', label: 'Humeur kawaii', shortLabel: 'Kawaii', group: 'Compagnons', description: 'Expression fixe minimaliste et attachante' },
   { id: 'orbit', label: 'Orbite mini', shortLabel: 'Orbite', group: 'Compagnons', description: 'Micro-satellite tournant lentement en boucle' },
+  { id: 'tux', label: 'Pingouin Tux', shortLabel: 'Tux', group: 'Compagnons', description: 'Petit Linux minimaliste qui cligne des yeux et bascule' },
+  { id: 'cloud', label: 'Nuage flottant', shortLabel: 'Nuage', group: 'Compagnons', description: 'Nuage calme avec petit soleil discret le jour' },
+  { id: 'hourglass', label: 'Sablier zen', shortLabel: 'Sablier', group: 'Compagnons', description: 'Sable qui s’écoule puis se retourne doucement' },
+  { id: 'plant', label: 'Mini-plante', shortLabel: 'Plante', group: 'Compagnons', description: 'Pousse au fil de vos sessions Focus terminées' },
   { id: 'ambient', label: 'Présence', shortLabel: 'Présence', group: 'Vivants', description: 'Lentille optique et onde douce latérale' },
   { id: 'pulse', label: 'Pouls', shortLabel: 'Pouls', group: 'Vivants', description: 'Halo central qui respire en rythme lent' },
   { id: 'aurora', label: 'Aurore', shortLabel: 'Aurore', group: 'Vivants', description: 'Ruban dégradé subtil style macOS' },
@@ -234,6 +243,8 @@ export const IDLE_MODE_OPTIONS: Array<{
   { id: 'wave', label: 'Onde', shortLabel: 'Onde', group: 'Vivants', description: 'Signal sinusoïdal fluide centré' },
   { id: 'dot', label: 'Orbe', shortLabel: 'Orbe', group: 'Vivants', description: 'Lentille sombre unique inspirée iPhone' },
   { id: 'clock', label: 'Heure', shortLabel: 'Heure', group: 'Infos', description: 'Heure nette en chiffres tabulaires' },
+  { id: 'binary-clock', label: 'Horloge binaire', shortLabel: 'Binaire', group: 'Infos', description: 'Quatre colonnes de points discrets HH:MM' },
+  { id: 'day-progress', label: 'Avancement jour', shortLabel: 'Journée', group: 'Infos', description: 'Barre fine et % écoulé de 00:00 à 24:00' },
   { id: 'date', label: 'Date & heure', shortLabel: 'Date', group: 'Infos', description: 'Jour court et heure côte à côte' },
   { id: 'battery', label: 'Batterie', shortLabel: 'Batterie', group: 'Infos', description: 'Anneau de niveau et pourcentage exact' },
   { id: 'countdown', label: 'Compte à rebours', shortLabel: 'Rebours', group: 'Infos', description: 'Jours ou heures avant votre échéance' },
@@ -631,6 +642,8 @@ export function sanitizeConfig(raw: Partial<IslandConfig>): IslandConfig {
     scrollAction,
     idleContent,
     kaomojiChoice,
+    reactiveCompanions: Boolean(raw.reactiveCompanions ?? DEFAULT_CONFIG.reactiveCompanions),
+    dayProgressBar: Boolean(raw.dayProgressBar ?? DEFAULT_CONFIG.dayProgressBar),
     customIdleText: String(raw.customIdleText ?? DEFAULT_CONFIG.customIdleText).slice(0, 28),
     countdownLabel: String(raw.countdownLabel ?? DEFAULT_CONFIG.countdownLabel).slice(0, 18),
     countdownTargetIso: String(raw.countdownTargetIso ?? '').slice(0, 32),
@@ -674,6 +687,17 @@ export function sanitizeConfig(raw: Partial<IslandConfig>): IslandConfig {
     enableCalendarAlert: Boolean(raw.enableCalendarAlert ?? DEFAULT_CONFIG.enableCalendarAlert),
     calendarLeadMinutes: clamp(raw.calendarLeadMinutes ?? DEFAULT_CONFIG.calendarLeadMinutes, 1, 60),
     enableColorPickerToast: Boolean(raw.enableColorPickerToast ?? DEFAULT_CONFIG.enableColorPickerToast),
+    smartBatteryAlert: Boolean(raw.smartBatteryAlert ?? DEFAULT_CONFIG.smartBatteryAlert),
+    batteryChargeLimitPct: clamp(
+      raw.batteryChargeLimitPct ?? DEFAULT_CONFIG.batteryChargeLimitPct,
+      60,
+      95
+    ),
+    batteryDischargeLowPct: clamp(
+      raw.batteryDischargeLowPct ?? DEFAULT_CONFIG.batteryDischargeLowPct,
+      10,
+      35
+    ),
 
     monitoredSites: String(raw.monitoredSites ?? '').slice(0, 500),
     healthIntervalMinutes: clamp(raw.healthIntervalMinutes ?? DEFAULT_CONFIG.healthIntervalMinutes, 1, 60),
@@ -741,6 +765,8 @@ export function getSectionResetPatch(section: ConfigSectionId): Partial<IslandCo
       return {
         idleContent: DEFAULT_CONFIG.idleContent,
         kaomojiChoice: DEFAULT_CONFIG.kaomojiChoice,
+        reactiveCompanions: DEFAULT_CONFIG.reactiveCompanions,
+        dayProgressBar: DEFAULT_CONFIG.dayProgressBar,
         customIdleText: DEFAULT_CONFIG.customIdleText,
         countdownLabel: DEFAULT_CONFIG.countdownLabel,
         countdownTargetIso: DEFAULT_CONFIG.countdownTargetIso,
@@ -804,6 +830,9 @@ export function getSectionResetPatch(section: ConfigSectionId): Partial<IslandCo
         enableCalendarAlert: DEFAULT_CONFIG.enableCalendarAlert,
         calendarLeadMinutes: DEFAULT_CONFIG.calendarLeadMinutes,
         enableColorPickerToast: DEFAULT_CONFIG.enableColorPickerToast,
+        smartBatteryAlert: DEFAULT_CONFIG.smartBatteryAlert,
+        batteryChargeLimitPct: DEFAULT_CONFIG.batteryChargeLimitPct,
+        batteryDischargeLowPct: DEFAULT_CONFIG.batteryDischargeLowPct,
       };
     case 'rules':
       return {

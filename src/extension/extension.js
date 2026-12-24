@@ -1,7 +1,7 @@
-// Îlot v14 — Dynamic Island fidèle au design Apple pour GNOME Shell 50
+// Îlot v15 — Dynamic Island fidèle au design Apple pour GNOME Shell 50
 // UUID : ilot@fedora-desktop · Compatible GNOME 45–51 (Wayland & X11)
-// Musique pure (pochette + ondes), compagnons de repos mignons (chat, yeux, mochi, kaomoji, orbite),
-// activités en direct, hub clic droit, écran verrouillé sobre et nettoyage complet dans disable().
+// Musique pure (pochette + ondes), compagnons réactifs (nuit/soleil/survol),
+// Tux, nuage, sablier, plante Focus, horloge binaire, progression du jour et alerte batterie intelligente.
 
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
@@ -72,12 +72,17 @@ export default class IlotExtension extends Extension {
         this._hoverTimerId = null;
         this._pointerWatchId = null;
         this._outsideTicks = 0;
+        this._destroyed = false;
         this._originalClockVisible = null;
         this._clockOriginalStates = [];
         this._clockVisSignals = [];
         this._clockVisSignalId = null;
+        this._centerBoxChildId = null;
         this._applyingClockVis = false;
         this._panelHeightChangedId = null;
+        this._iconSignals = [];
+        this._leftEar = null;
+        this._rightEar = null;
         this._wavePhase = 0;
         this._idlePhase = 0;
         this._idleTick = 0;
@@ -100,6 +105,8 @@ export default class IlotExtension extends Extension {
         this._timerRunning = false;
         this._pomoMode = 'focus';
         this._pomoSession = 1;
+        this._pomoCompletedCount = 0;
+        this._compactHovered = false;
 
         // État Notifications GNOME en direct (pile de 5)
         this._notifTimerId = null;
@@ -138,6 +145,7 @@ export default class IlotExtension extends Extension {
         this._upowerSignalId = null;
         this._lastBatteryState = -1;
         this._lowBatteryAlerted = false;
+        this._highBatteryAlerted = false;
 
         // État Étagère de fichiers (AirDrop / DropZone)
         this._shelfPath = GLib.build_filenamev([GLib.get_user_cache_dir(), 'ilot-shelf.json']);
@@ -158,6 +166,7 @@ export default class IlotExtension extends Extension {
         this._syncClockVisibility();
         const postEnableClockId = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
             this._oneShotTimers = this._oneShotTimers.filter(id => id !== postEnableClockId);
+            if (this._destroyed) return GLib.SOURCE_REMOVE;
             this._watchClockContainer();
             this._syncClockVisibility();
             this._syncCompactContent();
@@ -165,6 +174,17 @@ export default class IlotExtension extends Extension {
             return GLib.SOURCE_REMOVE;
         });
         this._oneShotTimers.push(postEnableClockId);
+        // Re-vérification tardive si d'autres extensions (ex: Classic/apps-menu) réaffichent l'horloge
+        const lateClockId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 1200, () => {
+            this._oneShotTimers = this._oneShotTimers.filter(id => id !== lateClockId);
+            if (this._destroyed) return GLib.SOURCE_REMOVE;
+            this._watchClockContainer();
+            this._syncClockVisibility();
+            this._syncCompactContent();
+            this._reposition(false);
+            return GLib.SOURCE_REMOVE;
+        });
+        this._oneShotTimers.push(lateClockId);
 
         this._setActiveTab(this._activeTab);
         this._syncCompactContent();
@@ -211,7 +231,12 @@ export default class IlotExtension extends Extension {
         this._activities = new Activities(this);
         this._lockPill = new LockPill(this);
         this._signals.push([Main.sessionMode,
-            Main.sessionMode.connect('updated', () => this._syncPanel())]);
+            Main.sessionMode.connect('updated', () => {
+                this._syncPanel();
+                this._watchClockContainer();
+                this._syncClockVisibility();
+                this._reposition(false);
+            })]);
         this._reposition(false);
         this._watchScreen();
         this._applyAdaptiveColors();
@@ -267,6 +292,10 @@ export default class IlotExtension extends Extension {
         ear.connect('repaint', area => {
             const cr = area.get_context();
             const [w, h] = area.get_surface_size();
+            if (w <= 0 || h <= 0) {
+                cr.$dispose();
+                return;
+            }
             cr.setSourceRGBA(SURFACE_RGB[0], SURFACE_RGB[1], SURFACE_RGB[2], 1);
             if (isLeft) {
                 cr.moveTo(0, 0);
@@ -289,7 +318,7 @@ export default class IlotExtension extends Extension {
     _buildIdleLens(size = 20) {
         const lens = new St.DrawingArea({
             style_class: 'ilot-idle-lens',
-            width: size + 24,
+            width: size + 44,
             height: size,
             y_align: Clutter.ActorAlign.CENTER,
             x_align: Clutter.ActorAlign.CENTER,
@@ -307,49 +336,121 @@ export default class IlotExtension extends Extension {
             const haloRgb = adaptive ? this._albumRgb : ACCENT_RGB;
             const blink = Math.sin(phase * 0.45) > 0.96 ? 0.15 : 1.0;
 
+            const reactive = this._getBool('reactive-companions', true);
+            const now = new Date();
+            const hour = now.getHours();
+            const isNight = reactive && (hour >= 22 || hour < 7 || this._isQuietHours());
+            const isDaySun = reactive && !isNight && hour >= 9 && hour < 18;
+            const isHover = reactive && Boolean(this._compactHovered);
+
+            const drawZzz = (zx, zy) => {
+                cr.setSourceRGBA(0.75, 0.85, 1.0, 0.6 + 0.35 * pulse);
+                cr.setLineWidth(1.0);
+                // Petit z
+                cr.moveTo(zx, zy);
+                cr.lineTo(zx + 3.2, zy);
+                cr.lineTo(zx, zy + 3.2);
+                cr.lineTo(zx + 3.2, zy + 3.2);
+                cr.stroke();
+                // Grand Z décalé
+                const drift = Math.sin(phase * 0.9) * 1.1;
+                cr.moveTo(zx + 4.5, zy - 3.8 + drift);
+                cr.lineTo(zx + 8.3, zy - 3.8 + drift);
+                cr.lineTo(zx + 4.5, zy - 0.1 + drift);
+                cr.lineTo(zx + 8.3, zy - 0.1 + drift);
+                cr.stroke();
+            };
+
+            const drawShades = (sx, sy, span) => {
+                cr.setSourceRGBA(0.05, 0.06, 0.08, 0.96);
+                cr.rectangle(sx - span - 2.6, sy - 1.5, 4.8, 3.1);
+                cr.rectangle(sx + span - 2.2, sy - 1.5, 4.8, 3.1);
+                cr.fill();
+                cr.setLineWidth(1.0);
+                cr.moveTo(sx - span + 2.0, sy - 0.4);
+                cr.lineTo(sx + span - 2.0, sy - 0.4);
+                cr.stroke();
+                cr.setSourceRGBA(1, 1, 1, 0.35);
+                cr.moveTo(sx - span - 1.5, sy - 0.8);
+                cr.lineTo(sx - span - 0.2, sy + 0.6);
+                cr.stroke();
+            };
+
+            const drawHeadphonesBadge = () => {
+                if (!reactive || !this._isPlaying) return;
+                cr.setSourceRGBA(haloRgb[0], haloRgb[1], haloRgb[2], 0.95);
+                cr.setLineWidth(1.2);
+                cr.arc(w - 6, cy + 1, 3.2, Math.PI, 0);
+                cr.stroke();
+                cr.rectangle(w - 9.8, cy + 1, 1.8, 3.2);
+                cr.rectangle(w - 4.0, cy + 1, 1.8, 3.2);
+                cr.fill();
+            };
+
             if (mode === 'cat') {
-                // Chat endormi minimaliste (oreilles + yeux qui clignent)
+                // Chat réactif (nuit zZ / soleil lunettes / survol clin d'œil)
                 cr.setSourceRGBA(0.96, 0.96, 0.98, 0.94);
-                // Oreille gauche
                 cr.moveTo(cx - 10, cy - 1);
                 cr.lineTo(cx - 11, cy - 8);
                 cr.lineTo(cx - 4, cy - 5);
                 cr.closePath();
                 cr.fill();
-                // Oreille droite
                 cr.moveTo(cx + 10, cy - 1);
                 cr.lineTo(cx + 11, cy - 8);
                 cr.lineTo(cx + 4, cy - 5);
                 cr.closePath();
                 cr.fill();
-                // Tête ronde
                 cr.arc(cx, cy + 1, 8.2, 0, Math.PI * 2);
                 cr.fill();
-                // Yeux noirs qui clignent
-                cr.setSourceRGBA(0, 0, 0, 0.95);
-                cr.save();
-                cr.translate(cx - 3.2, cy + 0.5);
-                cr.scale(1, blink);
-                cr.arc(0, 0, 1.35, 0, Math.PI * 2);
-                cr.fill();
-                cr.restore();
-                cr.save();
-                cr.translate(cx + 3.2, cy + 0.5);
-                cr.scale(1, blink);
-                cr.arc(0, 0, 1.35, 0, Math.PI * 2);
-                cr.fill();
-                cr.restore();
-                // Petit museau rose
+                if (isHover) {
+                    cr.setSourceRGBA(1, 0.52, 0.68, 0.45);
+                    cr.arc(cx - 5.2, cy + 2.5, 1.6, 0, Math.PI * 2);
+                    cr.arc(cx + 5.2, cy + 2.5, 1.6, 0, Math.PI * 2);
+                    cr.fill();
+                }
+                if (isDaySun && !isHover) {
+                    drawShades(cx, cy + 0.3, 3.4);
+                } else if (isNight && !isHover) {
+                    cr.setSourceRGBA(0.1, 0.1, 0.14, 0.95);
+                    cr.setLineWidth(1.1);
+                    cr.arc(cx - 3.2, cy + 0.8, 1.5, Math.PI * 0.15, Math.PI * 0.85);
+                    cr.stroke();
+                    cr.arc(cx + 3.2, cy + 0.8, 1.5, Math.PI * 0.15, Math.PI * 0.85);
+                    cr.stroke();
+                    drawZzz(cx + 9.5, cy - 2.5);
+                } else {
+                    cr.setSourceRGBA(0, 0, 0, 0.95);
+                    cr.save();
+                    cr.translate(cx - 3.2, cy + 0.5);
+                    cr.scale(1, blink);
+                    cr.arc(0, 0, 1.35, 0, Math.PI * 2);
+                    cr.fill();
+                    cr.restore();
+                    if (isHover) {
+                        cr.setLineWidth(1.2);
+                        cr.moveTo(cx + 1.8, cy + 0.6);
+                        cr.lineTo(cx + 4.6, cy + 0.2);
+                        cr.stroke();
+                    } else {
+                        cr.save();
+                        cr.translate(cx + 3.2, cy + 0.5);
+                        cr.scale(1, blink);
+                        cr.arc(0, 0, 1.35, 0, Math.PI * 2);
+                        cr.fill();
+                        cr.restore();
+                    }
+                }
                 cr.setSourceRGBA(1, 0.55, 0.68, 0.9);
                 cr.arc(cx, cy + 3.1, 1.05, 0, Math.PI * 2);
                 cr.fill();
+                drawHeadphonesBadge();
             } else if (mode === 'eyes') {
                 const lookX = Math.sin(phase * 0.55) * 1.8;
                 const lookY = Math.cos(phase * 0.35) * 0.9;
                 for (const dx of [-6.5, 6.5]) {
                     cr.save();
                     cr.translate(cx + dx, cy);
-                    cr.scale(1, blink);
+                    cr.scale(1, isHover && dx > 0 ? 0.22 : blink);
                     cr.setSourceRGBA(0.97, 0.97, 0.99, 0.95);
                     cr.arc(0, 0, 4.6, 0, Math.PI * 2);
                     cr.fill();
@@ -361,27 +462,259 @@ export default class IlotExtension extends Extension {
                     cr.fill();
                     cr.restore();
                 }
+                drawHeadphonesBadge();
             } else if (mode === 'mochi') {
-                const bounce = Math.sin(phase * 1.1) * 1.4;
-                const sx = 1 + Math.sin(phase * 1.1) * 0.06;
-                const sy = 1 - Math.sin(phase * 1.1) * 0.05;
+                const bounce = Math.sin(phase * 1.1) * (isNight ? 0.6 : 1.4);
+                const sx = 1 + Math.sin(phase * 1.1) * (isNight ? 0.03 : 0.06);
+                const sy = 1 - Math.sin(phase * 1.1) * (isNight ? 0.02 : 0.05);
                 cr.save();
                 cr.translate(cx, cy + 0.5 + bounce);
                 cr.scale(sx, sy);
                 cr.setSourceRGBA(0.98, 0.94, 0.9, 0.95);
                 cr.arc(0, 0, 7.6, 0, Math.PI * 2);
                 cr.fill();
-                // Joues roses
-                cr.setSourceRGBA(1, 0.55, 0.65, 0.45);
-                cr.arc(-4.2, 1.4, 1.6, 0, Math.PI * 2);
-                cr.arc(4.2, 1.4, 1.6, 0, Math.PI * 2);
+                cr.setSourceRGBA(1, 0.55, 0.65, isHover ? 0.72 : 0.45);
+                cr.arc(-4.2, 1.4, isHover ? 1.9 : 1.6, 0, Math.PI * 2);
+                cr.arc(4.2, 1.4, isHover ? 1.9 : 1.6, 0, Math.PI * 2);
                 cr.fill();
-                // Yeux doux
-                cr.setSourceRGBA(0.12, 0.12, 0.14, 0.95);
-                cr.arc(-2.6, -0.8, 1.1, 0, Math.PI * 2);
-                cr.arc(2.6, -0.8, 1.1, 0, Math.PI * 2);
+                if (isDaySun && !isHover) {
+                    drawShades(0, -1.0, 2.8);
+                } else if (isNight && !isHover) {
+                    cr.setSourceRGBA(0.12, 0.12, 0.14, 0.95);
+                    cr.setLineWidth(1.0);
+                    cr.moveTo(-3.9, -0.8);
+                    cr.lineTo(-1.3, -0.8);
+                    cr.moveTo(1.3, -0.8);
+                    cr.lineTo(3.9, -0.8);
+                    cr.stroke();
+                } else {
+                    cr.setSourceRGBA(0.12, 0.12, 0.14, 0.95);
+                    cr.arc(-2.6, -0.8, 1.1, 0, Math.PI * 2);
+                    cr.fill();
+                    if (isHover) {
+                        cr.setLineWidth(1.1);
+                        cr.moveTo(1.5, -0.7);
+                        cr.lineTo(3.8, -1.0);
+                        cr.stroke();
+                    } else {
+                        cr.arc(2.6, -0.8, 1.1, 0, Math.PI * 2);
+                        cr.fill();
+                    }
+                }
+                cr.restore();
+                if (isNight && !isHover) drawZzz(cx + 8.5, cy - 2.8);
+                drawHeadphonesBadge();
+            } else if (mode === 'tux') {
+                // Pingouin Tux minimaliste qui cligne et bascule doucement
+                const tilt = Math.sin(phase * 0.95) * (isHover ? 0.18 : 0.09);
+                cr.save();
+                cr.translate(cx, cy + 0.5);
+                cr.rotate(tilt);
+                // Pieds orange
+                cr.setSourceRGBA(1.0, 0.62, 0.04, 0.95);
+                cr.arc(-3.6, 6.2, 1.9, 0, Math.PI * 2);
+                cr.arc(3.6, 6.2, 1.9, 0, Math.PI * 2);
+                cr.fill();
+                // Corps
+                cr.setSourceRGBA(0.16, 0.18, 0.22, 0.98);
+                cr.arc(0, 1.5, 6.5, 0, Math.PI * 2);
+                cr.fill();
+                cr.arc(0, -3.5, 4.6, 0, Math.PI * 2);
+                cr.fill();
+                // Ventre blanc
+                cr.setSourceRGBA(0.97, 0.97, 0.99, 0.96);
+                cr.arc(0, 2.0, 4.4, 0, Math.PI * 2);
+                cr.fill();
+                // Yeux
+                cr.setSourceRGBA(1, 1, 1, 0.96);
+                cr.save();
+                cr.translate(-1.8, -4.1);
+                cr.scale(1, blink);
+                cr.arc(0, 0, 1.35, 0, Math.PI * 2);
+                cr.fill();
+                cr.setSourceRGBA(0.05, 0.05, 0.08, 1);
+                cr.arc(0.2, 0, 0.7, 0, Math.PI * 2);
                 cr.fill();
                 cr.restore();
+                cr.setSourceRGBA(1, 1, 1, 0.96);
+                cr.save();
+                cr.translate(1.8, -4.1);
+                cr.scale(1, isHover ? 0.2 : blink);
+                cr.arc(0, 0, 1.35, 0, Math.PI * 2);
+                cr.fill();
+                cr.setSourceRGBA(0.05, 0.05, 0.08, 1);
+                cr.arc(-0.2, 0, 0.7, 0, Math.PI * 2);
+                cr.fill();
+                cr.restore();
+                // Bec orange
+                cr.setSourceRGBA(1.0, 0.62, 0.04, 0.98);
+                cr.moveTo(-2.1, -2.0);
+                cr.lineTo(2.1, -2.0);
+                cr.lineTo(0, -0.3);
+                cr.closePath();
+                cr.fill();
+                cr.restore();
+                drawHeadphonesBadge();
+            } else if (mode === 'cloud') {
+                // Nuage flottant avec soleil discret le jour (lune la nuit)
+                const drift = Math.sin(phase * 0.65) * 2.2;
+                if (isNight) {
+                    cr.setSourceRGBA(0.85, 0.9, 1.0, 0.85);
+                    cr.arc(cx + 6.5, cy - 2.6, 3.6, 0, Math.PI * 2);
+                    cr.fill();
+                    cr.setSourceRGBA(0, 0, 0, 1);
+                    cr.arc(cx + 8.0, cy - 3.4, 3.1, 0, Math.PI * 2);
+                    cr.fill();
+                } else {
+                    cr.setSourceRGBA(1.0, 0.76, 0.14, 0.92);
+                    cr.arc(cx + 6.2, cy - 2.5, 3.6, 0, Math.PI * 2);
+                    cr.fill();
+                }
+                cr.save();
+                cr.translate(drift, 0);
+                cr.setSourceRGBA(0.95, 0.97, 1.0, 0.96);
+                cr.arc(cx - 5.2, cy + 2.0, 3.8, 0, Math.PI * 2);
+                cr.arc(cx - 0.5, cy - 0.4, 5.0, 0, Math.PI * 2);
+                cr.arc(cx + 4.8, cy + 2.0, 3.6, 0, Math.PI * 2);
+                cr.rectangle(cx - 5.4, cy + 1.8, 10.4, 4.0);
+                cr.fill();
+                cr.restore();
+                drawHeadphonesBadge();
+            } else if (mode === 'hourglass') {
+                // Sablier zen qui s'écoule puis se retourne doucement
+                const cycle = (phase * 0.16) % 1.0;
+                const flip = cycle > 0.9 ? ((cycle - 0.9) / 0.1) * Math.PI : 0;
+                const progress = Math.min(1, cycle / 0.9);
+                cr.save();
+                cr.translate(cx, cy);
+                cr.rotate(flip);
+                // Verre haut/bas
+                cr.setLineWidth(1.2);
+                cr.setSourceRGBA(0.92, 0.94, 0.98, 0.78);
+                cr.moveTo(-4.8, -6.4);
+                cr.lineTo(4.8, -6.4);
+                cr.lineTo(0.8, 0);
+                cr.lineTo(4.8, 6.4);
+                cr.lineTo(-4.8, 6.4);
+                cr.lineTo(-0.8, 0);
+                cr.closePath();
+                cr.stroke();
+                // Sable haut (diminue)
+                const topH = Math.max(0.4, (1 - progress) * 5.0);
+                cr.setSourceRGBA(1.0, 0.68, 0.2, 0.92);
+                cr.moveTo(-topH * 0.78, -topH);
+                cr.lineTo(topH * 0.78, -topH);
+                cr.lineTo(0, -0.5);
+                cr.closePath();
+                cr.fill();
+                // Sable bas (augmente)
+                const botH = Math.max(0.5, progress * 5.0);
+                cr.moveTo(-4.0, 5.8);
+                cr.lineTo(4.0, 5.8);
+                cr.lineTo(0, 5.8 - botH);
+                cr.closePath();
+                cr.fill();
+                // Filet de sable
+                if (progress < 0.98) {
+                    cr.setLineWidth(0.9);
+                    cr.moveTo(0, -0.3);
+                    cr.lineTo(0, 5.8 - botH);
+                    cr.stroke();
+                }
+                cr.restore();
+            } else if (mode === 'plant') {
+                // Mini-plante qui pousse avec les sessions Focus terminées (0..4)
+                const stage = Math.min(4, (this._pomoCompletedCount || 0) % 5);
+                const sway = Math.sin(phase * 0.9) * (stage >= 2 ? 0.08 : 0.03);
+                // Pot
+                cr.setSourceRGBA(0.84, 0.45, 0.28, 0.95);
+                cr.moveTo(cx - 4.2, cy + 2.4);
+                cr.lineTo(cx + 4.2, cy + 2.4);
+                cr.lineTo(cx + 3.0, cy + 7.2);
+                cr.lineTo(cx - 3.0, cy + 7.2);
+                cr.closePath();
+                cr.fill();
+                // Rebord du pot
+                cr.setSourceRGBA(0.92, 0.54, 0.36, 0.96);
+                cr.rectangle(cx - 4.8, cy + 1.4, 9.6, 1.4);
+                cr.fill();
+                // Plante selon stade
+                cr.save();
+                cr.translate(cx, cy + 1.5);
+                cr.rotate(sway);
+                if (stage === 0) {
+                    cr.setSourceRGBA(0.68, 0.52, 0.28, 0.95);
+                    cr.arc(0, -0.8, 1.5, 0, Math.PI * 2);
+                    cr.fill();
+                } else {
+                    const stemH = stage === 1 ? 3.8 : stage === 2 ? 5.6 : stage === 3 ? 7.2 : 8.2;
+                    cr.setLineWidth(1.4);
+                    cr.setSourceRGBA(0.19, 0.82, 0.35, 0.95);
+                    cr.moveTo(0, 0);
+                    cr.lineTo(0, -stemH);
+                    cr.stroke();
+                    // Feuilles basses
+                    cr.arc(-2.6, -stemH * 0.65, 2.0, 0, Math.PI * 2);
+                    cr.arc(2.6, -stemH * 0.65, 2.0, 0, Math.PI * 2);
+                    cr.fill();
+                    if (stage >= 3) {
+                        cr.setSourceRGBA(0.32, 0.9, 0.45, 0.92);
+                        cr.arc(-2.0, -stemH * 0.95, 1.6, 0, Math.PI * 2);
+                        cr.arc(2.0, -stemH * 0.95, 1.6, 0, Math.PI * 2);
+                        cr.fill();
+                    }
+                    if (stage >= 4) {
+                        cr.setSourceRGBA(1.0, 0.45, 0.68, 0.96);
+                        cr.arc(0, -stemH - 1.4, 2.2, 0, Math.PI * 2);
+                        cr.fill();
+                        cr.setSourceRGBA(1.0, 0.88, 0.22, 0.98);
+                        cr.arc(0, -stemH - 1.4, 0.9, 0, Math.PI * 2);
+                        cr.fill();
+                    }
+                }
+                cr.restore();
+            } else if (mode === 'binary-clock') {
+                // Horloge binaire (4 colonnes : H1 H2 M1 M2)
+                const hh = now.getHours();
+                const mm = now.getMinutes();
+                const cols = [
+                    [Math.floor(hh / 10), 2],
+                    [hh % 10, 4],
+                    [Math.floor(mm / 10), 3],
+                    [mm % 10, 4],
+                ];
+                const colGap = 7.5;
+                const startX = cx - colGap * 1.5;
+                for (let c = 0; c < cols.length; c++) {
+                    const [val, bits] = cols[c];
+                    const x = startX + c * colGap;
+                    for (let b = 0; b < bits; b++) {
+                        const on = (val >> b) & 1;
+                        const y = cy + 5.2 - b * 3.4;
+                        if (on)
+                            cr.setSourceRGBA(haloRgb[0], haloRgb[1], haloRgb[2], 0.98);
+                        else
+                            cr.setSourceRGBA(1, 1, 1, 0.18);
+                        cr.arc(x, y, on ? 1.35 : 1.15, 0, Math.PI * 2);
+                        cr.fill();
+                    }
+                }
+            } else if (mode === 'day-progress') {
+                // Barre de progression de la journée (00:00 -> 24:00)
+                const frac = (now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds()) / 86400;
+                const barW = Math.min(w - 14, 42);
+                const barH = 4;
+                const x0 = cx - barW / 2;
+                const y0 = cy - barH / 2;
+                cr.setSourceRGBA(1, 1, 1, 0.18);
+                cr.rectangle(x0, y0, barW, barH);
+                cr.fill();
+                cr.setSourceRGBA(haloRgb[0], haloRgb[1], haloRgb[2], 0.95);
+                cr.rectangle(x0, y0, Math.max(2, barW * frac), barH);
+                cr.fill();
+                cr.setSourceRGBA(1, 1, 1, 0.92);
+                cr.arc(x0 + Math.max(2, barW * frac), cy, 2.2, 0, Math.PI * 2);
+                cr.fill();
             } else if (mode === 'orbit') {
                 cr.setLineWidth(1);
                 cr.setSourceRGBA(1, 1, 1, 0.22);
@@ -492,24 +825,30 @@ export default class IlotExtension extends Extension {
         this._root = new St.BoxLayout({
             orientation: Clutter.Orientation.HORIZONTAL,
             style_class: 'ilot-root',
+            y_align: Clutter.ActorAlign.START,
             reactive: true,
         });
 
         const earSize = this._getInt('ear-size', EAR_SIZE);
-        if (IS_NOTCH_MODE && earSize > 0)
-            this._root.add_child(this._createNotchEar(true));
+        if (IS_NOTCH_MODE && earSize > 0) {
+            this._leftEar = this._createNotchEar(true);
+            this._root.add_child(this._leftEar);
+        }
 
         this._capsule = new St.BoxLayout({
             orientation: Clutter.Orientation.VERTICAL,
             style_class: 'ilot-capsule',
+            y_align: Clutter.ActorAlign.START,
             reactive: true,
             track_hover: true,
             width: this._getInt('compact-width', DEFAULT_WIDTH),
         });
         this._root.add_child(this._capsule);
 
-        if (IS_NOTCH_MODE && earSize > 0)
-            this._root.add_child(this._createNotchEar(false));
+        if (IS_NOTCH_MODE && earSize > 0) {
+            this._rightEar = this._createNotchEar(false);
+            this._root.add_child(this._rightEar);
+        }
 
         // ── Rangée compacte encapsulée dans un St.Button dédié ───────────
         this._compactRow = new St.BoxLayout({
@@ -729,18 +1068,82 @@ export default class IlotExtension extends Extension {
         this._signals.push([
             this._compactTrigger,
             this._compactTrigger.connect('clicked', () => {
+                const action = this._getString('left-click-action', 'expand');
+                if (action === 'play-pause' && this._mprisBusName && this._trackTitle) {
+                    this._sendMprisCommand('PlayPause');
+                    return;
+                }
+                if (action === 'timer' && this._views.timer) {
+                    this._setActiveTab('timer');
+                    this._setExpanded(true);
+                    return;
+                }
+                if (action === 'hub' && this._views.calendar) {
+                    this._setActiveTab('calendar');
+                    this._setExpanded(true);
+                    return;
+                }
                 this._pickView();
                 this._setExpanded(true);
             }),
         ]);
+        this._signals.push([
+            this._compactTrigger,
+            this._compactTrigger.connect('enter-event', () => {
+                this._compactHovered = true;
+                if (this._idleLens) this._idleLens.queue_repaint();
+                return Clutter.EVENT_PROPAGATE;
+            }),
+        ]);
+        this._signals.push([
+            this._compactTrigger,
+            this._compactTrigger.connect('leave-event', () => {
+                this._compactHovered = false;
+                if (this._idleLens) this._idleLens.queue_repaint();
+                return Clutter.EVENT_PROPAGATE;
+            }),
+        ]);
         this._capsule.add_child(this._compactTrigger);
+
+        // Barre optionnelle très fine (2 px) de progression de la journée au repos
+        this._dayProgressStrip = new St.DrawingArea({
+            height: 2,
+            x_expand: true,
+            visible: false,
+            reactive: false,
+        });
+        this._dayProgressStrip.connect('repaint', area => {
+            const cr = area.get_context();
+            const [w, h] = area.get_surface_size();
+            if (w <= 0 || h <= 0) {
+                cr.$dispose();
+                return;
+            }
+            const d = new Date();
+            const frac = (d.getHours() * 3600 + d.getMinutes() * 60 + d.getSeconds()) / 86400;
+            cr.setSourceRGBA(1, 1, 1, 0.12);
+            cr.rectangle(0, 0, w, h);
+            cr.fill();
+            const rgb = this._albumRgb && this._getBool('enable-adaptive-color', DEFAULT_ADAPTIVE_COLOR)
+                ? this._albumRgb
+                : ACCENT_RGB;
+            cr.setSourceRGBA(rgb[0], rgb[1], rgb[2], 0.9);
+            cr.rectangle(0, 0, Math.max(2, w * frac), h);
+            cr.fill();
+            cr.$dispose();
+        });
+        this._capsule.add_child(this._dayProgressStrip);
 
         this._signals.push([
             this._capsule,
             this._capsule.connect('button-press-event', (_a, event) => {
                 if (event.get_button() !== 3) return Clutter.EVENT_PROPAGATE;
+                const action = this._getString('right-click-action', 'hub');
+                const targetTab = action === 'shelf' ? 'shelf'
+                    : action === 'timer' ? 'timer'
+                        : 'calendar';
+                this._setActiveTab(targetTab);
                 this._setExpanded(true);
-                this._setActiveTab('calendar');
                 return Clutter.EVENT_STOP;
             }),
         ]);
@@ -788,9 +1191,22 @@ export default class IlotExtension extends Extension {
                     }
                     return Clutter.EVENT_STOP;
                 }
-                if (!this._getBool('enable-osd', DEFAULT_ENABLE_OSD))
+                const scrollAction = this._getString('scroll-action', 'volume');
+                if (scrollAction === 'none')
                     return Clutter.EVENT_PROPAGATE;
                 const dir = event.get_scroll_direction();
+                if (scrollAction === 'track' && this._mprisBusName) {
+                    if (dir === Clutter.ScrollDirection.UP) {
+                        this._sendMprisCommand('Previous');
+                        return Clutter.EVENT_STOP;
+                    }
+                    if (dir === Clutter.ScrollDirection.DOWN) {
+                        this._sendMprisCommand('Next');
+                        return Clutter.EVENT_STOP;
+                    }
+                }
+                if (!this._getBool('enable-osd', DEFAULT_ENABLE_OSD))
+                    return Clutter.EVENT_PROPAGATE;
                 if (dir === Clutter.ScrollDirection.UP) {
                     this._adjustVolume(true);
                     return Clutter.EVENT_STOP;
@@ -1695,11 +2111,13 @@ export default class IlotExtension extends Extension {
     }
 
     _setActiveTab(tabId) {
-        this._activeTab = tabId;
+        const resolved = this._views?.[tabId] ? tabId : this._pickInitialTab();
+        this._activeTab = resolved;
         for (const [id, view] of Object.entries(this._views)) {
-            if (id === tabId) view.show();
+            if (id === resolved) view.show();
             else view.hide();
         }
+        tabId = resolved;
         if (tabId === 'media') {
             this._discoverMprisPlayer();
             if (this._progressBar) this._progressBar.queue_repaint();
@@ -1740,12 +2158,19 @@ export default class IlotExtension extends Extension {
         return this._getBool('native-mode', true);
     }
 
+    _sanitizeBarColor(val) {
+        if (val === '#0B0B0D' || val === 'rgba(0,0,0,0.86)' || val === '#000000')
+            return val;
+        return /^#[0-9a-fA-F]{6}$/.test(String(val || '')) ? String(val) : '#000000';
+    }
+
     // Barre noire en mode intégré, mise à jour live de la couleur et restauration propre à la désactivation
     _syncPanel(on = this._isNative() && !Main.sessionMode.isLocked) {
+        if (!Main.panel) return;
         if (on) {
             if (this._panelStyle === undefined)
                 this._panelStyle = Main.panel.get_style();
-            const bg = this._getString('bar-color', '#000000');
+            const bg = this._sanitizeBarColor(this._getString('bar-color', '#000000'));
             Main.panel.set_style(`background-color: ${bg};`);
         } else if (this._panelStyle !== undefined) {
             Main.panel.set_style(this._panelStyle);
@@ -1789,8 +2214,11 @@ export default class IlotExtension extends Extension {
         if (!this._compactTrigger || !this._capsule) return;
         const compactWidth = this._getInt('compact-width', DEFAULT_WIDTH);
         const compactHeight = this._getCompactHeight();
-        this._compactTrigger.set_height(compactHeight);
-        this._compactRow.set_height(compactHeight);
+        const hasMedia = this._mprisBusName !== null && this._trackTitle !== '';
+        const showStrip = !this._expanded && !hasMedia && this._getBool('day-progress-bar', false);
+        const innerHeight = showStrip ? Math.max(20, compactHeight - 2) : compactHeight;
+        this._compactTrigger.set_height(innerHeight);
+        this._compactRow.set_height(innerHeight);
 
         if (compactWidth < 96) {
             this._capsule.add_style_class_name('ilot-capsule-narrow');
@@ -1806,11 +2234,11 @@ export default class IlotExtension extends Extension {
         }
         this._compactTrigger.show();
 
-        const hasMedia = this._mprisBusName !== null && this._trackTitle !== '';
         const idleMode = this._getString('idle-content', DEFAULT_IDLE_CONTENT);
         const mediaInd = this._getString('media-indicator', DEFAULT_MEDIA_INDICATOR);
         const showTitle = this._getBool('compact-show-title', DEFAULT_COMPACT_SHOW_TITLE);
         const showPrivacy = this._getBool('enable-privacy-bt', DEFAULT_PRIVACY_BT);
+        let showingMedia = false;
 
         this._compactOsdIcon.hide();
         this._compactOsdBar.hide();
@@ -1877,6 +2305,8 @@ export default class IlotExtension extends Extension {
             this._compactTimer.show();
             if (this._notifUnread) this._compactNotifDot.show();
         } else if (hasMedia && compactWidth >= 84) {
+            // Règle absolue Musique : pochette gauche + ondes droite, zéro point/icône parasite
+            showingMedia = true;
             this._compactRow.x_align = Clutter.ActorAlign.FILL;
             if (mediaInd !== 'minimal') this._compactArt.show();
             if (showTitle && this._trackTitle && compactWidth >= 108) {
@@ -1886,14 +2316,13 @@ export default class IlotExtension extends Extension {
                 this._mediaSpacer.show();
             }
             if (mediaInd === 'equalizer') this._compactWaveBox.show();
-            if (this._notifUnread) this._compactNotifDot.show();
         } else {
-            if (['date', 'battery', 'kaomoji', 'custom-text', 'countdown', 'cpu', 'memory', 'sites'].includes(idleMode)) {
+            if (['date', 'battery', 'kaomoji', 'custom-text', 'countdown', 'cpu', 'memory', 'sites', 'weather'].includes(idleMode)) {
                 this._compactRow.x_align = Clutter.ActorAlign.CENTER;
                 this._compactClock.set_text(this._idleText(idleMode));
                 this._compactClock.show();
                 if (this._notifUnread) this._compactNotifDot.show();
-            } else if (['cat', 'eyes', 'mochi', 'orbit', 'pulse', 'aurora', 'dot'].includes(idleMode)) {
+            } else if (['cat', 'eyes', 'mochi', 'tux', 'cloud', 'hourglass', 'plant', 'binary-clock', 'day-progress', 'orbit', 'pulse', 'aurora', 'dot'].includes(idleMode)) {
                 this._compactRow.x_align = Clutter.ActorAlign.CENTER;
                 this._idleLens.show();
                 this._idleLens.queue_repaint();
@@ -1924,7 +2353,12 @@ export default class IlotExtension extends Extension {
             }
         }
 
-        if (showPrivacy && !this._osdActive && !this._toastActive) {
+        if (this._dayProgressStrip) {
+            this._dayProgressStrip.visible = showStrip;
+            if (showStrip) this._dayProgressStrip.queue_repaint();
+        }
+
+        if (showPrivacy && !showingMedia && !this._osdActive && !this._toastActive) {
             if (this._micActive) this._privacyMicDot.show();
             if (this._camActive) this._privacyCamDot.show();
         }
@@ -1936,9 +2370,14 @@ export default class IlotExtension extends Extension {
         const compactWidth = this._getInt('compact-width', DEFAULT_WIDTH);
         const expandedWidth = Math.max(360, this._getInt('expanded-width', DEFAULT_EXPANDED_WIDTH));
         const hOffset = this._getInt('horizontal-offset', DEFAULT_HORIZONTAL_OFFSET);
-        const earSize = IS_NOTCH_MODE ? this._getInt('ear-size', EAR_SIZE) : 0;
-        const wideAlert = this._osdActive || this._toastActive || (this._notifBannerActive && this._activeNotif);
-        const alertWidth = wideAlert ? Math.max(compactWidth, 232) : compactWidth;
+        const earSize = (this._isNative() && IS_NOTCH_MODE) ? this._getInt('ear-size', EAR_SIZE) : 0;
+        const wideToast = this._toastActive || (this._notifBannerActive && this._activeNotif);
+        const wideAlert = this._osdActive || wideToast;
+        const alertWidth = wideToast
+            ? Math.max(compactWidth, 276)
+            : wideAlert
+                ? Math.max(compactWidth, 232)
+                : compactWidth;
         const capsuleWidth = open ? expandedWidth : alertWidth;
         const totalWidth = capsuleWidth + earSize * 2;
         const panelH = Main.layoutManager.panelBox?.height || 0;
@@ -2086,7 +2525,9 @@ export default class IlotExtension extends Extension {
             };
             if (!actor._ilotHooked) {
                 actor._ilotHooked = true;
-                actor.connect('notify::icon-name', swap);
+                const sigId = actor.connect('notify::icon-name', swap);
+                if (!this._iconSignals) this._iconSignals = [];
+                this._iconSignals.push([actor, sigId]);
             }
             swap();
         }
@@ -2095,11 +2536,18 @@ export default class IlotExtension extends Extension {
 
     _reposition(animate) {
         if (!this._root || !this._capsule) return;
+        const native = this._isNative();
+        const showEars = native && IS_NOTCH_MODE && this._getInt('ear-size', EAR_SIZE) > 0;
+        if (this._leftEar) this._leftEar.visible = showEars;
+        if (this._rightEar) this._rightEar.visible = showEars;
         const radius = this._getInt('card-radius', 40);
         const bottom = this._expanded ? Math.min(radius, 32) : 14;
-        this._capsule.set_style(this._isNative()
-            ? `border-radius: 0 0 ${bottom}px ${bottom}px; border: none;`
-            : this._expanded ? `border-radius: ${radius}px;` : null);
+        const compactH = this._getCompactHeight();
+        this._capsule.set_style(native
+            ? (this._expanded
+                ? `border-radius: 0 0 ${bottom}px ${bottom}px; border: none;`
+                : `border-radius: 0 0 ${bottom}px ${bottom}px; border: none; padding-top: 0; padding-bottom: 0; min-height: 0; height: ${compactH}px;`)
+            : this._expanded ? `border-radius: ${radius}px;` : `min-height: 0; padding-top: 0; padding-bottom: 0; height: ${compactH}px;`);
         this._syncPanel();
         this._syncVisibility();
         this._syncBubble();
@@ -2134,7 +2582,15 @@ export default class IlotExtension extends Extension {
 
     _pickView() {
         const hasMedia = this._mprisBusName !== null && this._trackTitle !== '';
-        this._setActiveTab(this._timerRunning ? 'timer' : hasMedia ? 'media' : 'calendar');
+        if (this._timerRunning && this._views.timer) {
+            this._setActiveTab('timer');
+        } else if (hasMedia && this._views.media) {
+            this._setActiveTab('media');
+        } else if (this._views.calendar) {
+            this._setActiveTab('calendar');
+        } else {
+            this._setActiveTab(this._pickInitialTab());
+        }
     }
 
     _setExpanded(open) {
@@ -2284,7 +2740,15 @@ export default class IlotExtension extends Extension {
     _idleText(mode) {
         const now = this._formatNow();
         if (mode === 'date') {
-            const day = GLib.DateTime.new_now_local().format('%a %e').replace(/\s+/g, ' ');
+            let day = '';
+            try {
+                day = (GLib.DateTime.new_now_local().format('%a %e') || '').replace(/\s+/g, ' ').trim();
+            } catch (_e) {
+                day = '';
+            }
+            if (!day) {
+                day = new Date().toLocaleDateString('fr-FR', {weekday: 'short', day: 'numeric'}).replace('.', '');
+            }
             return `${day.charAt(0).toUpperCase()}${day.slice(1)} · ${now}`;
         }
         if (mode === 'kaomoji') {
@@ -2307,6 +2771,10 @@ export default class IlotExtension extends Extension {
             if (days > 0) return `${label} ${days}j ${hours}h`;
             if (hours > 0) return `${label} ${hours}h${String(mins).padStart(2, '0')}`;
             return `${label} ${mins}m`;
+        }
+        if (mode === 'weather') {
+            const city = this._getString('weather-city', 'Paris');
+            return this._getBool('enable-weather', false) ? (city || 'Météo') : 'Météo off';
         }
         if (mode === 'cpu' && this._getBool('enable-system-idle', false)) {
             return `CPU ${this._readCpuPct()}%`;
@@ -2413,6 +2881,7 @@ export default class IlotExtension extends Extension {
                     this._timerRunning = false;
                     if (this._getBool('enable-live-activities', DEFAULT_LIVE_ACTIVITIES)) {
                         if (this._pomoMode === 'focus') {
+                            this._pomoCompletedCount = (this._pomoCompletedCount || 0) + 1;
                             this._pomoMode = 'break';
                             this._timerDurationSec = 300;
                         } else {
@@ -2468,10 +2937,12 @@ export default class IlotExtension extends Extension {
             this._idleTick = (this._idleTick + 1) % 2;
             if (!reduceMotion && !this._expanded && !this._isPlaying && !this._timerRunning && this._idleTick === 0) {
                 const idleMode = this._getString('idle-content', DEFAULT_IDLE_CONTENT);
-                if (['ambient', 'dot', 'cat', 'eyes', 'mochi', 'orbit', 'pulse', 'aurora'].includes(idleMode)) {
+                if (['ambient', 'dot', 'cat', 'eyes', 'mochi', 'tux', 'cloud', 'hourglass', 'plant', 'binary-clock', 'day-progress', 'orbit', 'pulse', 'aurora'].includes(idleMode)) {
                     this._idlePhase += 0.34;
                     if (this._idleLens) this._idleLens.queue_repaint();
                 }
+                if (this._dayProgressStrip?.visible)
+                    this._dayProgressStrip.queue_repaint();
                 if (['ambient', 'wave', 'stereo'].includes(idleMode)) {
                     const targetBars = idleMode === 'ambient' ? this._idleWaveBars : this._idleCenterWaveBars;
                     if (targetBars) {
@@ -2495,21 +2966,30 @@ export default class IlotExtension extends Extension {
     }
 
     _getClockActors() {
-        const dateMenu = Main.panel.statusArea?.dateMenu;
-        if (!dateMenu) return [];
+        const dateMenu = Main.panel?.statusArea?.dateMenu;
         const actors = [];
-        if (dateMenu.container) actors.push(dateMenu.container);
-        if (dateMenu !== dateMenu.container && typeof dateMenu.hide === 'function')
-            actors.push(dateMenu);
-        if (dateMenu._clockDisplay && typeof dateMenu._clockDisplay.hide === 'function')
-            actors.push(dateMenu._clockDisplay);
+        const add = a => {
+            if (a && !actors.includes(a) && typeof a.hide === 'function')
+                actors.push(a);
+        };
+        if (dateMenu) {
+            add(dateMenu.container);
+            add(dateMenu);
+            add(dateMenu._clockDisplay);
+            add(dateMenu.get_parent?.());
+        }
+        const centerBox = Main.panel?._centerBox;
+        if (centerBox && typeof centerBox.get_children === 'function') {
+            for (const child of centerBox.get_children()) {
+                if (child === dateMenu || child === dateMenu?.container || child.contains?.(dateMenu))
+                    add(child);
+            }
+        }
         return actors;
     }
 
     _watchClockContainer() {
         const actors = this._getClockActors();
-        if (actors.length === 0) return;
-
         for (const [actor, id] of this._clockVisSignals) {
             try {
                 actor.disconnect(id);
@@ -2519,15 +2999,20 @@ export default class IlotExtension extends Extension {
         }
         this._clockVisSignals = [];
 
-        if (this._clockOriginalStates.length === 0) {
-            this._clockOriginalStates = actors.map(actor => [actor, actor.visible]);
-            this._originalClockVisible = actors[0].visible;
-        }
-
         for (const actor of actors) {
+            if (!this._clockOriginalStates.some(([a]) => a === actor)) {
+                this._clockOriginalStates.push([
+                    actor,
+                    actor.visible,
+                    actor.opacity,
+                    actor.reactive,
+                ]);
+            }
+            if (this._originalClockVisible === null)
+                this._originalClockVisible = actor.visible;
             try {
                 const id = actor.connect('notify::visible', () => {
-                    if (this._applyingClockVis) return;
+                    if (this._applyingClockVis || this._destroyed) return;
                     if (this._getBool('hide-default-clock', DEFAULT_HIDE_CLOCK) && actor.visible)
                         this._syncClockVisibility();
                 });
@@ -2536,26 +3021,55 @@ export default class IlotExtension extends Extension {
                 // Ignore
             }
         }
+
+        const centerBox = Main.panel?._centerBox;
+        if (centerBox && !this._centerBoxChildId) {
+            try {
+                this._centerBoxChildId = centerBox.connect('child-added', () => {
+                    if (this._destroyed) return;
+                    this._watchClockContainer();
+                    this._syncClockVisibility();
+                });
+            } catch (_e) {
+                this._centerBoxChildId = null;
+            }
+        }
     }
 
     _syncClockVisibility() {
         const actors = this._getClockActors();
         if (actors.length === 0) return;
-        if (this._clockOriginalStates.length === 0) {
-            this._clockOriginalStates = actors.map(actor => [actor, actor.visible]);
-            this._originalClockVisible = actors[0].visible;
+        for (const actor of actors) {
+            if (!this._clockOriginalStates.some(([a]) => a === actor)) {
+                this._clockOriginalStates.push([
+                    actor,
+                    actor.visible,
+                    actor.opacity,
+                    actor.reactive,
+                ]);
+            }
         }
         const hideDefault = this._getBool('hide-default-clock', DEFAULT_HIDE_CLOCK);
         this._applyingClockVis = true;
         try {
             if (hideDefault) {
                 for (const actor of actors) {
-                    actor.hide();
-                    actor.visible = false;
+                    try {
+                        actor.add_style_class_name?.('ilot-clock-hidden');
+                        actor.reactive = false;
+                        actor.opacity = 0;
+                        actor.hide();
+                        actor.visible = false;
+                    } catch (_e) {
+                        // Ignore
+                    }
                 }
             } else {
-                for (const [actor, origVisible] of this._clockOriginalStates) {
+                for (const [actor, origVisible, origOpacity, origReactive] of this._clockOriginalStates) {
                     try {
+                        actor.remove_style_class_name?.('ilot-clock-hidden');
+                        actor.reactive = origReactive ?? true;
+                        actor.opacity = origOpacity ?? 255;
                         actor.visible = origVisible;
                     } catch (_e) {
                         // Ignore
@@ -2869,7 +3383,7 @@ export default class IlotExtension extends Extension {
                 null,
                 Gio.DBusSignalFlags.NONE,
                 (_conn, _sender, objectPath, _iface, _signal, params) => {
-                    if (!this._getBool('enable-privacy-bt', DEFAULT_PRIVACY_BT)) return;
+                    if (this._destroyed || !this._getBool('enable-privacy-bt', DEFAULT_PRIVACY_BT)) return;
                     try {
                         const [changedIface, changedProps] = params.deep_unpack();
                         if (changedIface !== 'org.bluez.Device1') return;
@@ -2975,19 +3489,35 @@ export default class IlotExtension extends Extension {
     }
 
     _checkBatteryLiveActivity() {
-        if (!this._upowerProxy) return;
+        if (!this._upowerProxy || this._destroyed) return;
         try {
+            const isPresent = Boolean(this._upowerProxy.get_cached_property('IsPresent')?.unpack?.());
+            if (!isPresent) return;
             const state = this._upowerProxy.get_cached_property('State')?.unpack?.();
             const pct = Math.round(Number(this._upowerProxy.get_cached_property('Percentage')?.unpack?.() || 0));
-            if (state === 1 && this._lastBatteryState !== 1) {
+            const smart = this._getBool('smart-battery-alert', true);
+            const chargeLimit = Math.max(60, Math.min(95, this._getInt('battery-charge-limit', 80)));
+            const lowLimit = Math.max(10, Math.min(35, this._getInt('battery-discharge-low', 20)));
+            const chargingOrFull = state === 1 || state === 4;
+
+            if (smart && chargingOrFull && pct >= chargeLimit && !this._highBatteryAlerted) {
+                this._highBatteryAlerted = true;
                 this._lowBatteryAlerted = false;
-                this._showToast('charge', 'battery-good-charging-symbolic', 'En charge', pct + '%');
-            } else if (state === 2 && pct > 0 && pct <= 20 && !this._lowBatteryAlerted) {
+                this._showToast('charge', 'battery-full-charged-symbolic', 'Charge à ' + pct + ' %', 'Débranchez');
+            } else if (state === 1 && this._lastBatteryState !== 1) {
+                this._lowBatteryAlerted = false;
+                this._showToast('charge', 'battery-good-charging-symbolic', 'En charge', pct + ' %');
+            } else if (smart && state === 2 && pct > 0 && pct <= lowLimit && !this._lowBatteryAlerted) {
                 this._lowBatteryAlerted = true;
-                this._showToast('warn', 'battery-caution-symbolic', 'Batterie faible', pct + '%');
-            } else if (pct > 25) {
-                this._lowBatteryAlerted = false;
+                this._highBatteryAlerted = false;
+                this._showToast('warn', 'battery-caution-symbolic', 'Batterie à ' + pct + ' %', 'Chargeur');
             }
+
+            if (pct <= chargeLimit - 5 || state === 2)
+                this._highBatteryAlerted = false;
+            if (pct >= lowLimit + 5 || chargingOrFull)
+                this._lowBatteryAlerted = false;
+
             if (typeof state === 'number') this._lastBatteryState = state;
         } catch (_e) {
             // Ignore
@@ -3057,6 +3587,7 @@ export default class IlotExtension extends Extension {
     _pasteToShelf() {
         try {
             St.Clipboard.get_default().get_text(St.ClipboardType.CLIPBOARD, (_clip, text) => {
+                if (this._destroyed) return;
                 const t = String(text || '').trim();
                 if (!t) return;
                 const lines = t.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
@@ -3141,6 +3672,7 @@ export default class IlotExtension extends Extension {
                 -1,
                 null,
                 (conn, res) => {
+                    if (this._destroyed) return;
                     try {
                         const result = conn.call_finish(res);
                         const [names] = result.deep_unpack();
@@ -3242,7 +3774,7 @@ export default class IlotExtension extends Extension {
         this._trackPositionUs = targetUs;
         this._updateMediaProgress();
         try {
-            if (this._trackId) {
+            if (this._trackId && this._trackId.startsWith('/')) {
                 Gio.DBus.session.call(
                     this._mprisBusName,
                     '/org/mpris/MediaPlayer2',
@@ -3360,6 +3892,7 @@ export default class IlotExtension extends Extension {
                     null,
                     null,
                     (file, res) => {
+                        if (this._destroyed) return;
                         try {
                             file.copy_finish(res);
                             applyUri('file://' + this._coverTmpPath, this._coverTmpPath);
@@ -3408,7 +3941,7 @@ export default class IlotExtension extends Extension {
             );
             const refreshId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 250, () => {
                 this._oneShotTimers = this._oneShotTimers.filter(id => id !== refreshId);
-                if (this._mprisBusName)
+                if (!this._destroyed && this._mprisBusName)
                     this._readMprisState(this._mprisBusName);
                 return GLib.SOURCE_REMOVE;
             });
@@ -3419,6 +3952,7 @@ export default class IlotExtension extends Extension {
     }
 
     disable() {
+        this._destroyed = true;
         this._clearHoverTimer();
         this._stopPointerWatch();
         this._clearNotifTimer();
@@ -3557,6 +4091,26 @@ export default class IlotExtension extends Extension {
             this._settingsChangedId = null;
         }
 
+        if (this._iconSignals) {
+            for (const [actor, id] of this._iconSignals) {
+                try {
+                    actor.disconnect(id);
+                } catch (_e) {
+                    // Déjà détruit
+                }
+            }
+            this._iconSignals = [];
+        }
+
+        if (this._centerBoxChildId && Main.panel?._centerBox) {
+            try {
+                Main.panel._centerBox.disconnect(this._centerBoxChildId);
+            } catch (_e) {
+                // Ignore
+            }
+            this._centerBoxChildId = null;
+        }
+
         if (this._clockVisSignals) {
             for (const [actor, id] of this._clockVisSignals) {
                 try {
@@ -3570,8 +4124,11 @@ export default class IlotExtension extends Extension {
         if (this._clockOriginalStates && this._clockOriginalStates.length > 0) {
             this._applyingClockVis = true;
             try {
-                for (const [actor, origVisible] of this._clockOriginalStates) {
+                for (const [actor, origVisible, origOpacity, origReactive] of this._clockOriginalStates) {
                     try {
+                        actor.remove_style_class_name?.('ilot-clock-hidden');
+                        actor.reactive = origReactive ?? true;
+                        actor.opacity = origOpacity ?? 255;
                         actor.visible = origVisible;
                     } catch (_e) {
                         // Ignore
@@ -3601,6 +4158,7 @@ export default class IlotExtension extends Extension {
         this._compactTrigger = null;
         this._progressBar = null;
         this._idleLens = null;
+        this._dayProgressStrip = null;
         this._settings = null;
     }
 }

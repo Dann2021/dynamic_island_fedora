@@ -240,7 +240,8 @@ export class Activities {
 
     _action(gicon, run) {
         this._clearAction();
-        if (this._destroyed || Main.layoutManager.primaryMonitor?.inFullscreen) return;
+        const monitor = this._ilot?._monitor?.() ?? Main.layoutManager.primaryMonitor;
+        if (this._destroyed || monitor?.inFullscreen) return;
         const size = this._ilot._getCompactHeight();
         const {x, y} = this._ilot._getTargetGeometry(false);
         this._button = new St.Button({

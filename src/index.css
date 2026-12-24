@@ -114,6 +114,26 @@ input[type="range"].ilot-range::-moz-range-thumb {
   50% { transform: translateY(-1px); }
 }
 
+@keyframes ilot-tux-waddle {
+  0%, 100% { transform: rotate(-6deg); }
+  50% { transform: rotate(6deg); }
+}
+
+@keyframes ilot-cloud-drift {
+  0%, 100% { transform: translateX(-2px); }
+  50% { transform: translateX(2px); }
+}
+
+@keyframes ilot-hourglass-flip {
+  0%, 82% { transform: rotate(0deg); }
+  94%, 100% { transform: rotate(180deg); }
+}
+
+@keyframes ilot-plant-sway {
+  0%, 100% { transform: rotate(-4deg); }
+  50% { transform: rotate(4deg); }
+}
+
 .ilot-anim-blink {
   transform-origin: center;
   animation: ilot-blink 4.2s ease-in-out infinite;
@@ -155,6 +175,25 @@ input[type="range"].ilot-range::-moz-range-thumb {
   animation: ilot-kaomoji-float 3s ease-in-out infinite;
 }
 
+.ilot-anim-tux {
+  transform-origin: center bottom;
+  animation: ilot-tux-waddle 2.6s ease-in-out infinite;
+}
+
+.ilot-anim-cloud {
+  animation: ilot-cloud-drift 4.6s ease-in-out infinite;
+}
+
+.ilot-anim-hourglass {
+  transform-origin: center;
+  animation: ilot-hourglass-flip 5.5s ease-in-out infinite;
+}
+
+.ilot-anim-plant {
+  transform-origin: 50% 80%;
+  animation: ilot-plant-sway 3.8s ease-in-out infinite;
+}
+
 .ilot-reduce-motion .ilot-eq-bar,
 .ilot-reduce-motion .ilot-anim-blink,
 .ilot-reduce-motion .ilot-anim-mochi,
@@ -164,7 +203,11 @@ input[type="range"].ilot-range::-moz-range-thumb {
 .ilot-reduce-motion .ilot-anim-eyes,
 .ilot-reduce-motion .ilot-anim-zzz,
 .ilot-reduce-motion .ilot-anim-idle-bar,
-.ilot-reduce-motion .ilot-anim-kaomoji {
+.ilot-reduce-motion .ilot-anim-kaomoji,
+.ilot-reduce-motion .ilot-anim-tux,
+.ilot-reduce-motion .ilot-anim-cloud,
+.ilot-reduce-motion .ilot-anim-hourglass,
+.ilot-reduce-motion .ilot-anim-plant {
   animation: none !important;
 }
 
@@ -178,7 +221,11 @@ input[type="range"].ilot-range::-moz-range-thumb {
   .ilot-anim-eyes,
   .ilot-anim-zzz,
   .ilot-anim-idle-bar,
-  .ilot-anim-kaomoji {
+  .ilot-anim-kaomoji,
+  .ilot-anim-tux,
+  .ilot-anim-cloud,
+  .ilot-anim-hourglass,
+  .ilot-anim-plant {
     animation: none !important;
   }
 }

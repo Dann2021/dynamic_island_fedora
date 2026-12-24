@@ -39,21 +39,30 @@ test('DEFAULT_CONFIG enforces pure compact media and valid bounds', () => {
   assert.equal(DEFAULT_CONFIG.enableWeather, false);
   assert.equal(DEFAULT_CONFIG.enableSystemIdle, false);
   assert.equal(DEFAULT_CONFIG.monitoredSites, '');
+  assert.equal(DEFAULT_CONFIG.reactiveCompanions, true);
+  assert.equal(DEFAULT_CONFIG.dayProgressBar, false);
+  assert.equal(DEFAULT_CONFIG.smartBatteryAlert, true);
+  assert.equal(DEFAULT_CONFIG.batteryChargeLimitPct, 80);
+  assert.equal(DEFAULT_CONFIG.batteryDischargeLowPct, 20);
 });
 
 test('sanitizeConfig clamps invalid dimensions and supports cute idle modes', () => {
   const cleaned = sanitizeConfig({
     compactWidth: 50,
     waveCount: 40,
-    idleContent: 'mochi',
+    idleContent: 'tux',
     barColor: 'invalid-color',
     quietHoursStart: '99:99',
+    batteryChargeLimitPct: 120,
+    batteryDischargeLowPct: 2,
   });
   assert.equal(cleaned.compactWidth, 130);
   assert.equal(cleaned.waveCount, 9);
-  assert.equal(cleaned.idleContent, 'mochi');
+  assert.equal(cleaned.idleContent, 'tux');
   assert.equal(cleaned.barColor, '#000000');
   assert.equal(cleaned.quietHoursStart, '22:00');
+  assert.equal(cleaned.batteryChargeLimitPct, 95);
+  assert.equal(cleaned.batteryDischargeLowPct, 10);
 });
 
 test('share hash encode/decode roundtrip preserves config', () => {
@@ -92,18 +101,18 @@ test('v14 generated bundle includes lock.js, activities.js, ilot-shell.sh and 18
   assert.equal(iconCount, 18);
 });
 
-test('metadata.json targets GNOME 50/51 with unlock-dialog session mode and v14', () => {
+test('metadata.json targets GNOME 50/51 with unlock-dialog session mode and v15', () => {
   const files = applyExtensionUpgrades(DEFAULT_CONFIG, loadAssetsFromDisk());
   const metaFile = files.find((f) => f.filename === 'metadata.json');
   assert.ok(metaFile);
   const meta = JSON.parse(metaFile.content);
-  assert.equal(meta.version, 14);
+  assert.equal(meta.version, 15);
   assert.deepEqual(meta['session-modes'], ['user', 'unlock-dialog']);
   assert.ok(meta['shell-version'].includes('50'));
   assert.ok(meta['shell-version'].includes('51'));
 });
 
-test('generated GSettings XML has zero duplicate keys and unifies hide-fullscreen', () => {
+test('generated GSettings XML has zero duplicate keys and includes v15 keys', () => {
   const files = applyExtensionUpgrades(DEFAULT_CONFIG, loadAssetsFromDisk());
   const xmlFile = files.find((f) => f.filename.endsWith('.gschema.xml'));
   assert.ok(xmlFile);
@@ -114,9 +123,14 @@ test('generated GSettings XML has zero duplicate keys and unifies hide-fullscree
   assert.ok(names.includes('wave-speed'));
   assert.ok(names.includes('quiet-hours-enabled'));
   assert.ok(names.includes('lock-screen-pill'));
+  assert.ok(names.includes('reactive-companions'));
+  assert.ok(names.includes('day-progress-bar'));
+  assert.ok(names.includes('smart-battery-alert'));
+  assert.ok(names.includes('battery-charge-limit'));
+  assert.ok(names.includes('battery-discharge-low'));
 });
 
-test('generated extension.js removes per-second disk I/O and cleans up signals', () => {
+test('generated extension.js includes v15 companions, smart battery hysteresis, and cleanup', () => {
   const files = applyExtensionUpgrades(DEFAULT_CONFIG, loadAssetsFromDisk());
   const ext = files.find((f) => f.filename === 'extension.js')!.content;
   assert.ok(!ext.includes('affectsInputRegion'));
@@ -126,10 +140,12 @@ test('generated extension.js removes per-second disk I/O and cleans up signals',
   assert.ok(ext.includes('_bubbleClickId'));
   assert.ok(ext.includes('this._activities?.destroy()'));
   assert.ok(ext.includes('this._lockPill?.destroy()'));
-  assert.ok(ext.includes("if (mode === 'cat')"));
-  assert.ok(ext.includes("if (mode === 'eyes')"));
-  assert.ok(ext.includes("if (mode === 'mochi')"));
-  assert.ok(ext.includes("if (mode === 'orbit')"));
+  assert.ok(ext.includes('this._dayProgressStrip = null'));
+  assert.ok(ext.includes('this._highBatteryAlerted'));
+  assert.ok(ext.includes('this._pomoCompletedCount'));
+  for (const mode of ['cat', 'eyes', 'mochi', 'tux', 'cloud', 'hourglass', 'plant', 'binary-clock', 'day-progress', 'orbit']) {
+    assert.ok(ext.includes(`mode === '${mode}'`), `Missing idle mode ${mode} in extension.js`);
+  }
 });
 
 test('lock.js shows zero private media, notifications, or shelf content', () => {
@@ -149,3 +165,43 @@ test('no generated stylesheet or source uses window.alert or Wayland halo box-sh
   const css = files.find((f) => f.filename === 'stylesheet.css')!.content;
   assert.ok(!css.includes('box-shadow: 0 '));
 });
+
+test('bugfix regressions: clock hiding, pure media, GJS safety, prefs, and install script', async () => {
+  const { generateInstallScript, getFedoraInstallCommand } = await import('./extensionGenerator');
+  const files = applyExtensionUpgrades(DEFAULT_CONFIG, loadAssetsFromDisk());
+  const ext = files.find((f) => f.filename === 'extension.js')!.content;
+  const prefs = files.find((f) => f.filename === 'prefs.js')!.content;
+  const css = files.find((f) => f.filename === 'stylesheet.css')!.content;
+
+  // Hardened clock hiding + cleanup
+  assert.ok(css.includes('.ilot-clock-hidden'));
+  assert.ok(ext.includes('_centerBoxChildId'));
+  assert.ok(ext.includes('_iconSignals'));
+  assert.ok(ext.includes('this._destroyed'));
+
+  // Absolute Music Rule in compact media branch
+  assert.ok(ext.includes('let showingMedia = false;'));
+  assert.ok(ext.includes('!showingMedia && !this._osdActive && !this._toastActive'));
+  assert.ok(ext.includes('const idleMode = this._getString(\'idle-content\', DEFAULT_IDLE_CONTENT);'));
+
+  // GJS safety & preference wiring
+  assert.ok(ext.includes('IsPresent'));
+  assert.ok(ext.includes('state === 1 || state === 4'));
+  assert.ok(ext.includes("startsWith('/')"));
+  assert.ok(ext.includes("left-click-action"));
+  assert.ok(ext.includes("right-click-action"));
+  assert.ok(ext.includes("scroll-action"));
+  assert.ok(ext.includes("this._idleText(idleMode)"));
+  assert.ok(ext.includes("'sites', 'weather'"));
+
+  // prefs.js lists sites & weather idle modes
+  assert.ok(prefs.includes("['sites'"));
+  assert.ok(prefs.includes("['weather'"));
+
+  // install script & command
+  const installSh = generateInstallScript();
+  assert.ok(installSh.includes("tr -dc '0-9'"));
+  assert.ok(installSh.includes('v15'));
+  assert.ok(getFedoraInstallCommand().includes('-v15.zip'));
+});
+

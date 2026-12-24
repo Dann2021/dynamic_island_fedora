@@ -74,7 +74,7 @@ export class LockPill {
 
     _position() {
         if (!this._pill) return;
-        const monitor = Main.layoutManager.primaryMonitor;
+        const monitor = this._ilot?._monitor?.() ?? Main.layoutManager.primaryMonitor;
         if (!monitor) return;
         const w = 104;
         const h = 28;

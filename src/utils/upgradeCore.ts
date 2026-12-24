@@ -1,4 +1,4 @@
-// Logique pure de fusion v14 (testable sous Node.js sans import.meta.glob ni ?raw)
+// Logique pure de fusion v15 (testable sous Node.js sans import.meta.glob ni ?raw)
 import type { GeneratedFile, IslandConfig } from '../types/island';
 import {
   EXTRA_OPTIONS,
@@ -21,7 +21,7 @@ export interface ExtensionAssetBundle {
 
 // Réglages qui possèdent déjà une ligne dédiée dans les pages principales de prefs.js
 const HAS_PRIMARY_ROW =
-  /^(native-mode|top-distance|card-radius|wave-color|wave-speed|reduce-motion|monitor-index|hide-fullscreen|hide-sharing|lock-screen-pill|swipe-tracks|enable-dual-activity|custom-idle-text|style-preset)$/;
+  /^(native-mode|top-distance|card-radius|wave-color|wave-speed|reduce-motion|monitor-index|hide-fullscreen|hide-sharing|lock-screen-pill|swipe-tracks|enable-dual-activity|custom-idle-text|style-preset|reactive-companions|day-progress-bar|smart-battery-alert|battery-charge-limit|battery-discharge-low)$/;
 
 const EXTRA_COPY_SNIPPET = `mkdir -p "\${TARGET_DIR}/icons"
 cp -r "\${SCRIPT_DIR}/icons/." "\${TARGET_DIR}/icons/"
@@ -62,23 +62,23 @@ export function applyExtensionUpgrades(
       content = assets.extensionJs.replace(/^const ([A-Z_]+) = .*;$/gm, (line, name) =>
         file.content.match(new RegExp(`^const ${name} = .*;$`, 'm'))?.[0] ?? line
       );
-      description = 'Cœur ESM v14 : musique pure, compagnons de repos mignons (chat, yeux, mochi, kaomoji, orbite), hub clic droit et nettoyage complet.';
+      description = 'Cœur ESM v15 : musique pure, compagnons réactifs (chat, yeux, mochi, tux, nuage, sablier, plante), horloge binaire, progression du jour et batterie intelligente.';
     } else if (file.filename === 'prefs.js') {
       content = assets.prefsJs.replace('__EXTRA_ROWS__', () => rowsJson);
-      description = 'Préférences GTK4 / Libadwaita v14 alignées sur le schéma GSettings (88 clés uniques).';
+      description = 'Préférences GTK4 / Libadwaita v15 alignées sur le schéma GSettings (93 clés uniques).';
     } else if (file.filename === 'stylesheet.css') {
       content = `${content}\n\n${assets.upgradesCss}`;
-      description = 'Feuille de style unifiée v14 (aucun halo box-shadow sous Wayland, pilule verrouillée et hub).';
+      description = 'Feuille de style unifiée v15 (aucun halo box-shadow sous Wayland, pilule verrouillée et hub).';
     } else if (file.filename.endsWith('.gschema.xml')) {
       const injected = `${assets.keysXml}\n${extraSchemaKeys(extras)}`;
       // Remplace toute ancienne clé hide-on-fullscreen et déduplique strictement
       content = content.replace(/^[ \t]*<key\s+name="hide-on-fullscreen"[\s\S]*?<\/key>[ \t]*\n?/gm, '');
       content = content.replace('</schema>', () => `${injected}  </schema>`);
       content = deduplicateSchemaXml(content);
-      description = 'Schéma GSettings v14 dédupliqué et prêt pour glib-compile-schemas --strict.';
+      description = 'Schéma GSettings v15 dédupliqué et prêt pour glib-compile-schemas --strict.';
     } else if (file.filename === 'install.sh') {
       content = content.replace('cp "${SCRIPT_DIR}/metadata.json"', (m) => `${EXTRA_COPY_SNIPPET}${m}`);
-      description = 'Installateur Fedora v14 (copie les modules, icônes SVG et le hook bash idempotent).';
+      description = 'Installateur Fedora v15 (copie les modules, icônes SVG et le hook bash idempotent).';
     } else if (file.filename === 'uninstall.sh') {
       content = `${content.trimEnd()}\n\n${EXTRA_UNINSTALL_NOTE}`;
       description = 'Désinstallateur propre avec rappel pour ~/.bashrc.';
@@ -87,13 +87,13 @@ export function applyExtensionUpgrades(
       const shellVersions = Array.isArray(meta['shell-version'])
         ? (meta['shell-version'] as string[])
         : ['50'];
-      meta['version'] = 14;
+      meta['version'] = 15;
       meta['session-modes'] = ['user', 'unlock-dialog'];
       meta['shell-version'] = [...new Set([...shellVersions, '50', '51'])];
       meta['description'] =
-        'Dynamic Island inspiré d’Apple pour Fedora GNOME 50 : musique pure, compagnons de repos mignons, activités en direct, hub clic droit et écran verrouillé sobre.';
+        'Dynamic Island inspiré d’Apple pour Fedora GNOME 50 : musique pure, compagnons réactifs (nuit/soleil/survol), Tux, nuage, sablier, plante Focus, horloge binaire et alerte batterie intelligente.';
       content = JSON.stringify(meta, null, 2);
-      description = 'Métadonnées GNOME Shell 45–51 avec session-modes unlock-dialog (v14).';
+      description = 'Métadonnées GNOME Shell 45–51 avec session-modes unlock-dialog (v15).';
     }
 
     return { ...file, description, content };

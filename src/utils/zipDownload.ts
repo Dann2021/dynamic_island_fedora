@@ -21,7 +21,7 @@ export async function downloadExtensionZip(config: IslandConfig): Promise<string
     compressionOptions: { level: 9 },
   });
 
-  const filename = `${EXTENSION_UUID}-v14.zip`;
+  const filename = `${EXTENSION_UUID}-v15.zip`;
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
