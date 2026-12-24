@@ -1,0 +1,170 @@
+/* Îlot v14 — Feuille de style unifiée façon Apple (sans règles contradictoires) */
+
+.ilot-capsule {
+    font-family: "Adwaita Sans", "Inter", sans-serif;
+    border: none;
+}
+
+.ilot-capsule-expanded {
+    border-radius: 40px;
+    padding: 20px 22px;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.ilot-capsule-drop {
+    border: 1px solid #0A84FF;
+}
+
+.ilot-view,
+.ilot-drawer {
+    spacing: 14px;
+}
+
+.ilot-compact-clock {
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0;
+    color: #f5f5f7;
+}
+
+.ilot-compact-art {
+    width: 18px;
+    height: 18px;
+    border-radius: 6px;
+}
+
+.ilot-album-art {
+    width: 62px;
+    height: 62px;
+    border-radius: 16px;
+    border: none;
+}
+
+.ilot-track-title {
+    font-size: 15px;
+    font-weight: 600;
+    color: #ffffff;
+}
+
+.ilot-track-artist {
+    font-size: 13px;
+    color: #98989d;
+}
+
+.ilot-time-label {
+    font-size: 11px;
+    color: #98989d;
+}
+
+.ilot-transport-center {
+    spacing: 34px;
+}
+
+.ilot-transport-btn {
+    width: 44px;
+    height: 44px;
+    border-radius: 99px;
+}
+
+.ilot-play-glyph-btn {
+    width: 50px;
+    height: 50px;
+    border-radius: 99px;
+}
+
+.ilot-transport-btn:active,
+.ilot-play-glyph-btn:active {
+    background-color: rgba(255, 255, 255, 0.2);
+}
+
+.ilot-cal-date {
+    font-size: 13px;
+    font-weight: 600;
+    color: #ff453a;
+}
+
+.ilot-cal-time {
+    font-size: 40px;
+    font-weight: 300;
+    color: #ffffff;
+}
+
+.ilot-preset-btn {
+    padding: 7px 13px;
+    border-radius: 12px;
+    background-color: #1c1c1e;
+    color: #f5f5f7;
+    font-size: 12px;
+    font-weight: 500;
+}
+
+.ilot-preset-btn:hover {
+    background-color: #2c2c2e;
+}
+
+.ilot-switch-btn,
+.ilot-subtle-btn {
+    width: 34px;
+    height: 34px;
+    border-radius: 99px;
+    background-color: #1c1c1e;
+    color: #f5f5f7;
+}
+
+.ilot-switch-btn:hover,
+.ilot-subtle-btn:hover {
+    background-color: #2c2c2e;
+}
+
+.ilot-bubble {
+    background-color: #000000;
+    border: none;
+    border-radius: 99px;
+    padding: 0;
+}
+
+.ilot-history-row {
+    spacing: 6px;
+    padding: 4px 8px;
+    border-radius: 10px;
+    background-color: rgba(255, 255, 255, 0.05);
+}
+
+.ilot-history-title {
+    font-size: 11px;
+    font-weight: 500;
+    color: #f5f5f7;
+}
+
+.ilot-history-time {
+    font-size: 10px;
+    color: #8e8e93;
+}
+
+.ilot-lock-pill {
+    background-color: #000000;
+    border-radius: 99px;
+    border: none;
+    padding: 0 12px;
+}
+
+.ilot-lock-row {
+    spacing: 6px;
+}
+
+.ilot-lock-icon {
+    color: #aeaeb2;
+}
+
+.ilot-lock-clock {
+    font-size: 12px;
+    font-weight: 600;
+    color: #f5f5f7;
+}
+
+.ilot-kaomoji-label {
+    font-size: 12px;
+    font-weight: 600;
+    color: #f5f5f7;
+    letter-spacing: 0.4px;
+}

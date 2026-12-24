@@ -1,1031 +1,917 @@
+import React, { useMemo, useRef, useState } from 'react';
 import {
   Download,
-  Layers,
-  Palette,
+  Link2,
+  Plus,
+  Redo2,
   RotateCcw,
-  SlidersHorizontal,
-  Sparkles,
-  Type,
+  Search,
+  Trash2,
+  Undo2,
   Upload,
 } from 'lucide-react';
-import type { ChangeEvent } from 'react';
-import { useRef, useState } from 'react';
 import type {
-  ClockFormat,
-  DefaultTabId,
+  ConfigSectionId,
+  CustomProfile,
   ExtensionPresetId,
   FontFamilyId,
   FontWeightId,
-  IdleContentMode,
   IslandConfig,
-  IslandModules,
+  IslandState,
+  KaomojiId,
   LetterSpacingId,
-  MediaIndicatorMode,
 } from '../types/island';
 import {
   ACCENT_COLORS,
   ANIMATION_CURVES,
   FONT_FAMILIES,
   FONT_WEIGHT_OPTIONS,
-  GNOME_VERSIONS,
+  IDLE_MODE_OPTIONS,
+  KAOMOJI_OPTIONS,
   LETTER_SPACING_OPTIONS,
-  PRESET_CONFIGS,
+  PROFILE_DEFINITIONS,
   SURFACE_COLORS,
-  TIMER_PRESET_MINUTES,
-  sanitizeConfig,
+  getSectionResetPatch,
 } from '../utils/configValidation';
+import { BAR_COLOR_CHOICES, WAVE_COLOR_CHOICES } from '../utils/extraOptions';
 
 interface ConfiguratorProps {
   config: IslandConfig;
-  onChange: (patch: Partial<IslandConfig>) => void;
-  onToggleModule: (key: keyof IslandModules) => void;
-  onApplyPreset: (presetId: ExtensionPresetId) => void;
-  onReset: () => void;
+  onChange: (patch: Partial<IslandConfig>, label?: string) => void;
+  onResetSection: (section: ConfigSectionId) => void;
+  onResetAll: () => void;
+  canUndo: boolean;
+  canRedo: boolean;
+  onUndo: () => void;
+  onRedo: () => void;
+  customProfiles: CustomProfile[];
+  onSaveCustomProfile: (name: string) => void;
+  onApplyCustomProfile: (profile: CustomProfile) => void;
+  onDeleteCustomProfile: (id: string) => void;
+  onExportJson: () => void;
+  onImportJson: (text: string) => void;
+  onCopyShareLink: () => void;
+  onPreviewState: (state: IslandState, expanded?: boolean) => void;
 }
 
-type SettingsTab = 'appearance' | 'typography' | 'behavior' | 'animation' | 'modules';
-
-const SETTINGS_TABS: Array<{ id: SettingsTab; label: string; icon: typeof Palette }> = [
-  { id: 'appearance', label: 'Apparence', icon: Palette },
-  { id: 'typography', label: 'Typographie', icon: Type },
-  { id: 'behavior', label: 'Comportement', icon: SlidersHorizontal },
-  { id: 'animation', label: 'Animation', icon: Sparkles },
-  { id: 'modules', label: 'Modules', icon: Layers },
-];
-
-const MODULE_LABELS: Array<{ key: keyof IslandModules; title: string; detail: string; gnomeIncluded: boolean }> = [
-  {
-    key: 'media',
-    title: 'Lecteur média MPRIS',
-    detail: 'Pochette, barre de progression et contrôles Spotify, Firefox, VLC, Rhythmbox',
-    gnomeIncluded: true,
-  },
-  {
-    key: 'timer',
-    title: 'Minuteur rapide',
-    detail: 'Anneau circulaire ambre, préréglages 1 à 45 min et alerte GNOME',
-    gnomeIncluded: true,
-  },
-  {
-    key: 'notifications',
-    title: 'Notifications en direct',
-    detail: 'Signale les notifications GNOME entrantes dans l’îlot avec aperçu et pastille non lue',
-    gnomeIncluded: true,
-  },
-  {
-    key: 'osd',
-    title: 'Audio et luminosité (OSD)',
-    detail: 'Remplace les pop-ups GNOME volume/luminosité par une jauge fluide (molette incluse)',
-    gnomeIncluded: true,
-  },
-  {
-    key: 'shelf',
-    title: 'Étagère de fichiers',
-    detail: 'Zone de dépôt façon AirDrop (glisser-déposer Nautilus ou coller depuis le presse-papiers)',
-    gnomeIncluded: true,
-  },
-];
-
-function SwitchRow({
-  id,
-  title,
-  detail,
+function Toggle({
+  label,
+  hint,
   checked,
-  accentColor = '#0A84FF',
-  onToggle,
+  onChange,
 }: {
-  id: string;
-  title: string;
-  detail: string;
+  label: string;
+  hint?: string;
   checked: boolean;
-  accentColor?: string;
-  onToggle: () => void;
+  onChange: (v: boolean) => void;
 }) {
   return (
-    <div className="flex items-center justify-between gap-4 py-3.5">
+    <label className="flex cursor-pointer items-start justify-between gap-3 py-1.5">
       <div className="min-w-0">
-        <p className="text-[13.5px] font-medium text-[#F5F5F7]">{title}</p>
-        <p className="text-xs text-[#98989D] mt-0.5 leading-snug">{detail}</p>
+        <div className="text-[13px] font-medium text-white/90">{label}</div>
+        {hint && <div className="text-[11.5px] leading-snug text-white/45">{hint}</div>}
       </div>
       <button
-        id={id}
         type="button"
         role="switch"
         aria-checked={checked}
-        aria-label={title}
-        onClick={onToggle}
-        className="relative h-6 w-11 shrink-0 rounded-full transition-colors duration-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0A84FF]"
-        style={{ backgroundColor: checked ? accentColor : 'rgba(255,255,255,0.14)' }}
+        onClick={() => onChange(!checked)}
+        className={`relative mt-0.5 h-5 w-9 shrink-0 rounded-full transition-colors ${
+          checked ? 'bg-[#0A84FF]' : 'bg-white/16'
+        }`}
       >
         <span
-          className={`block h-5 w-5 rounded-full bg-white shadow-sm transition-transform duration-200 ${
-            checked ? 'translate-x-[22px]' : 'translate-x-[2px]'
+          className={`absolute top-0.5 h-4 w-4 rounded-full bg-white transition-transform ${
+            checked ? 'translate-x-[18px]' : 'translate-x-0.5'
           }`}
         />
       </button>
-    </div>
+    </label>
   );
 }
 
-function SliderField({
+function Slider({
   label,
   value,
-  displayValue,
   min,
   max,
   step = 1,
+  unit = '',
   onChange,
 }: {
   label: string;
   value: number;
-  displayValue: string;
   min: number;
   max: number;
   step?: number;
-  onChange: (value: number) => void;
+  unit?: string;
+  onChange: (v: number) => void;
 }) {
   return (
-    <label className="block space-y-2">
-      <span className="flex items-center justify-between text-xs">
-        <span className="font-medium text-[#E5E5EA]">{label}</span>
-        <span className="text-[#98989D] tabular-nums">{displayValue}</span>
-      </span>
+    <div className="space-y-1.5 py-1">
+      <div className="flex items-center justify-between text-[12.5px]">
+        <span className="text-white/75">{label}</span>
+        <span className="font-mono text-[11.5px] tabular-nums text-white/90">
+          {value}
+          {unit}
+        </span>
+      </div>
       <input
         type="range"
+        className="ilot-range"
         min={min}
         max={max}
         step={step}
         value={value}
         onChange={(e) => onChange(Number(e.target.value))}
-        className="apple-slider w-full"
       />
-    </label>
+    </div>
+  );
+}
+
+function Section({
+  title,
+  sectionId,
+  keywords,
+  search,
+  onReset,
+  children,
+}: {
+  title: string;
+  sectionId: ConfigSectionId;
+  keywords: string;
+  search: string;
+  onReset: (id: ConfigSectionId) => void;
+  children: React.ReactNode;
+}) {
+  const q = search.trim().toLowerCase();
+  if (q && !`${title} ${keywords}`.toLowerCase().includes(q)) return null;
+  return (
+    <div className="space-y-2.5 border-t border-white/[0.07] pt-4 first:border-t-0 first:pt-0">
+      <div className="flex items-center justify-between">
+        <h3 className="font-[var(--font-display)] text-[13px] font-semibold tracking-tight text-white">
+          {title}
+        </h3>
+        <button
+          type="button"
+          onClick={() => onReset(sectionId)}
+          title={`Réinitialiser ${title}`}
+          className="inline-flex items-center gap-1 text-[11px] text-white/40 hover:text-white/80"
+        >
+          <RotateCcw className="h-3 w-3" />
+          <span>Défaut</span>
+        </button>
+      </div>
+      {children}
+    </div>
   );
 }
 
 export function Configurator({
   config,
   onChange,
-  onToggleModule,
-  onApplyPreset,
-  onReset,
+  onResetSection,
+  onResetAll,
+  canUndo,
+  canRedo,
+  onUndo,
+  onRedo,
+  customProfiles,
+  onSaveCustomProfile,
+  onApplyCustomProfile,
+  onDeleteCustomProfile,
+  onExportJson,
+  onImportJson,
+  onCopyShareLink,
+  onPreviewState,
 }: ConfiguratorProps) {
-  const [activeTab, setActiveTab] = useState<SettingsTab>('appearance');
-  const [importNotice, setImportNotice] = useState<string | null>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [mode, setMode] = useState<'simple' | 'advanced'>('simple');
+  const [search, setSearch] = useState('');
+  const [newProfileName, setNewProfileName] = useState('');
+  const [idleGroup, setIdleGroup] = useState<'Compagnons' | 'Vivants' | 'Infos' | 'Sobre'>('Compagnons');
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const fontMeta = FONT_FAMILIES[config.fontFamily];
-  const weightMeta = FONT_WEIGHT_OPTIONS[config.fontWeight];
-  const spacingMeta = LETTER_SPACING_OPTIONS[config.letterSpacing];
+  const visibleIdleModes = useMemo(
+    () => IDLE_MODE_OPTIONS.filter((opt) => (search.trim() ? true : opt.group === idleGroup)),
+    [idleGroup, search]
+  );
 
-  const handleExportJson = () => {
-    const blob = new Blob([JSON.stringify(config, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'ilot-configuration.json';
-    a.click();
-    URL.revokeObjectURL(url);
-    setImportNotice('Configuration exportée en JSON.');
-    window.setTimeout(() => setImportNotice(null), 3000);
-  };
-
-  const handleImportJson = async (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-    try {
-      const text = await file.text();
-      const parsed = JSON.parse(text) as Partial<IslandConfig>;
-      onChange(sanitizeConfig(parsed));
-      setImportNotice('Configuration importée avec succès.');
-    } catch {
-      setImportNotice('Fichier JSON invalide.');
-    }
-    window.setTimeout(() => setImportNotice(null), 3500);
+  const applyProfile = (id: Exclude<ExtensionPresetId, 'custom'>) => {
+    onChange(PROFILE_DEFINITIONS[id].patch);
   };
 
   return (
-    <section
-      id="personnaliser"
-      className="border-t border-white/[0.07] py-20 sm:py-24"
+    <aside
+      aria-label="Panneau de réglages en direct"
+      className="flex flex-col rounded-2xl border border-white/[0.08] bg-[#0E1015]"
     >
-      <div className="mx-auto max-w-[1200px] px-5 sm:px-8">
-        {/* Section header */}
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between pb-10 border-b border-white/[0.07]">
-          <div>
-            <p className="text-xs font-medium text-[#98989D] mb-2">
-              Réglages Système · Synchronisés en direct avec l’extension v12
-            </p>
-            <h2 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-[#F5F5F7]">
-              Personnalisez chaque détail
-            </h2>
+      {/* En-tête : Simple / Avancé + Annuler / Rétablir / Partager */}
+      <div className="space-y-3 border-b border-white/[0.08] p-4">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex rounded-lg bg-white/[0.06] p-0.5 text-xs">
+            <button
+              type="button"
+              onClick={() => setMode('simple')}
+              className={`rounded-md px-3 py-1 font-medium transition ${
+                mode === 'simple' ? 'bg-white text-[#08090C]' : 'text-white/60 hover:text-white'
+              }`}
+            >
+              Simple
+            </button>
+            <button
+              type="button"
+              onClick={() => setMode('advanced')}
+              className={`rounded-md px-3 py-1 font-medium transition ${
+                mode === 'advanced' ? 'bg-white text-[#08090C]' : 'text-white/60 hover:text-white'
+              }`}
+            >
+              Avancé
+            </button>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={onUndo}
+              disabled={!canUndo}
+              title="Annuler"
+              aria-label="Annuler"
+              className="flex h-7 w-7 items-center justify-center rounded-lg bg-white/[0.05] text-white/75 hover:bg-white/[0.1] disabled:opacity-30"
+            >
+              <Undo2 className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={onRedo}
+              disabled={!canRedo}
+              title="Rétablir"
+              aria-label="Rétablir"
+              className="flex h-7 w-7 items-center justify-center rounded-lg bg-white/[0.05] text-white/75 hover:bg-white/[0.1] disabled:opacity-30"
+            >
+              <Redo2 className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={onCopyShareLink}
+              title="Copier le lien de partage"
+              aria-label="Copier le lien de partage"
+              className="flex h-7 w-7 items-center justify-center rounded-lg bg-white/[0.05] text-white/75 hover:bg-white/[0.1]"
+            >
+              <Link2 className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={onExportJson}
+              title="Exporter JSON"
+              aria-label="Exporter JSON"
+              className="flex h-7 w-7 items-center justify-center rounded-lg bg-white/[0.05] text-white/75 hover:bg-white/[0.1]"
+            >
+              <Download className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              title="Importer JSON"
+              aria-label="Importer JSON"
+              className="flex h-7 w-7 items-center justify-center rounded-lg bg-white/[0.05] text-white/75 hover:bg-white/[0.1]"
+            >
+              <Upload className="h-3.5 w-3.5" />
+            </button>
             <input
               ref={fileInputRef}
               type="file"
               accept="application/json"
-              className="hidden"
-              onChange={handleImportJson}
+              hidden
+              onChange={async (e) => {
+                const file = e.target.files?.[0];
+                if (!file) return;
+                onImportJson(await file.text());
+                e.target.value = '';
+              }}
             />
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium text-[#D1D1D6] ring-1 ring-white/[0.1] hover:bg-white/[0.06] hover:text-white transition-colors cursor-pointer whitespace-nowrap"
-            >
-              <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Importer</span>
-            </button>
-            <button
-              type="button"
-              onClick={handleExportJson}
-              className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium text-[#D1D1D6] ring-1 ring-white/[0.1] hover:bg-white/[0.06] hover:text-white transition-colors cursor-pointer whitespace-nowrap"
-            >
-              <Download className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Exporter</span>
-            </button>
-            <button
-              type="button"
-              onClick={onReset}
-              className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium text-[#D1D1D6] ring-1 ring-white/[0.1] hover:bg-white/[0.06] hover:text-white transition-colors cursor-pointer whitespace-nowrap"
-            >
-              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Réinitialiser</span>
-            </button>
           </div>
         </div>
 
-        {importNotice && (
-          <p role="status" className="mt-4 text-xs font-medium text-[#30D158]">
-            {importNotice}
-          </p>
-        )}
+        {/* Recherche instantanée dans les réglages */}
+        <label className="relative flex items-center">
+          <Search className="pointer-events-none absolute left-3 h-3.5 w-3.5 text-white/35" />
+          <input
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Rechercher un réglage (chat, onde, silence, écran…)"
+            className="w-full rounded-lg border border-white/[0.08] bg-black/40 py-1.5 pl-8 pr-3 text-[12.5px] text-white placeholder:text-white/35 focus:border-[#0A84FF] focus:outline-none"
+          />
+        </label>
 
-        {/* Presets row */}
-        <div className="grid grid-cols-1 gap-3 py-7 sm:grid-cols-3 border-b border-white/[0.07]">
-          {(Object.keys(PRESET_CONFIGS) as ExtensionPresetId[]).map((presetId) => {
-            const preset = PRESET_CONFIGS[presetId];
-            const isMatch =
-              config.mode === preset.patch.mode &&
-              config.compactWidth === preset.patch.compactWidth &&
-              config.animationPreset === preset.patch.animationPreset &&
-              config.expandedWidth === preset.patch.expandedWidth;
-
-            return (
-              <button
-                key={presetId}
-                type="button"
-                onClick={() => onApplyPreset(presetId)}
-                className={`text-left rounded-2xl p-4 sm:p-5 transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0A84FF] ${
-                  isMatch
-                    ? 'bg-[#15161B] ring-1 ring-[#0A84FF]/70'
-                    : 'bg-[#0E0E11] ring-1 ring-white/[0.07] hover:bg-[#131317]'
-                }`}
-              >
-                <div className="flex items-baseline justify-between gap-2">
-                  <span className="font-display text-[15px] font-semibold text-[#F5F5F7]">
-                    {preset.label}
-                  </span>
-                  {isMatch && (
-                    <span className="text-[11px] font-medium text-[#0A84FF]">Actif</span>
-                  )}
-                </div>
-                <p className="mt-1 text-xs sm:text-[13px] text-[#98989D] leading-relaxed">
-                  {preset.summary}
-                </p>
-              </button>
-            );
-          })}
-        </div>
-
-        {/* macOS System Settings style two-pane layout */}
-        <div className="mt-8 overflow-hidden rounded-2xl bg-[#0D0D10] ring-1 ring-white/[0.08] grid grid-cols-1 lg:grid-cols-12">
-          {/* Sidebar */}
-          <nav
-            role="tablist"
-            aria-label="Catégories de configuration"
-            className="lg:col-span-3 border-b lg:border-b-0 lg:border-r border-white/[0.07] bg-[#0A0A0D] p-2.5 flex lg:flex-col gap-1 overflow-x-auto"
-          >
-            {SETTINGS_TABS.map((tab) => {
-              const Icon = tab.icon;
-              const active = activeTab === tab.id;
+        {/* Profils rapides */}
+        <div className="space-y-2">
+          <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+            {(['apple', 'minimal', 'developer', 'focus'] as const).map((id) => {
+              const active = config.activeProfile === id;
               return (
                 <button
-                  key={tab.id}
-                  role="tab"
+                  key={id}
                   type="button"
-                  aria-selected={active}
-                  onClick={() => setActiveTab(tab.id)}
-                  className={`flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-left text-[13px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0A84FF] ${
+                  onClick={() => applyProfile(id)}
+                  className={`rounded-lg px-2 py-1.5 text-xs font-medium transition ${
                     active
                       ? 'bg-[#0A84FF] text-white'
-                      : 'text-[#A1A1A6] hover:bg-white/[0.06] hover:text-[#F5F5F7]'
+                      : 'bg-white/[0.06] text-white/70 hover:bg-white/[0.11] hover:text-white'
                   }`}
                 >
-                  <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                  <span>{tab.label}</span>
+                  {PROFILE_DEFINITIONS[id].label}
                 </button>
               );
             })}
-          </nav>
-
-          {/* Content pane */}
-          <div className="lg:col-span-9 p-6 sm:p-8 space-y-8">
-            {activeTab === 'appearance' && (
-              <div className="space-y-8">
-                <div>
-                  <h3 className="font-display text-lg font-semibold text-[#F5F5F7]">
-                    Forme et géométrie
-                  </h3>
-                  <p className="text-xs text-[#98989D] mt-1">
-                    Ajustez les dimensions exactes rendues sur votre barre GNOME.
-                  </p>
-                </div>
-
-                {/* Anchor mode */}
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between pb-6 border-b border-white/[0.06]">
-                  <div>
-                    <p className="text-[13.5px] font-medium text-[#F5F5F7]">Ancrage dans la barre</p>
-                    <p className="text-xs text-[#98989D]">
-                      Encoche fusionnée au bord supérieur ou pilule flottante
-                    </p>
-                  </div>
-                  <div className="inline-flex rounded-lg bg-white/[0.06] p-1 self-start sm:self-auto">
-                    <button
-                      type="button"
-                      onClick={() => onChange({ mode: 'notch', topOffset: 0, earSize: Math.max(8, config.earSize || 12) })}
-                      className={`rounded-md px-3.5 py-1.5 text-xs font-medium whitespace-nowrap cursor-pointer transition-colors ${
-                        config.mode === 'notch'
-                          ? 'bg-[#F5F5F7] text-[#070708]'
-                          : 'text-[#A1A1A6] hover:text-white'
-                      }`}
-                    >
-                      Encoche collée
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onChange({ mode: 'pill', topOffset: Math.max(6, config.topOffset) })}
-                      className={`rounded-md px-3.5 py-1.5 text-xs font-medium whitespace-nowrap cursor-pointer transition-colors ${
-                        config.mode === 'pill'
-                          ? 'bg-[#F5F5F7] text-[#070708]'
-                          : 'text-[#A1A1A6] hover:text-white'
-                      }`}
-                    >
-                      Pilule flottante
-                    </button>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 gap-x-8 gap-y-6 sm:grid-cols-2">
-                  <SliderField
-                    label="Largeur compacte"
-                    value={config.compactWidth}
-                    displayValue={`${config.compactWidth} px`}
-                    min={50}
-                    max={280}
-                    step={2}
-                    onChange={(compactWidth) => onChange({ compactWidth })}
-                  />
-                  <SliderField
-                    label="Hauteur compacte"
-                    value={config.compactHeight}
-                    displayValue={`${config.compactHeight} px`}
-                    min={26}
-                    max={44}
-                    onChange={(compactHeight) => onChange({ compactHeight })}
-                  />
-                  <SliderField
-                    label="Largeur déployée"
-                    value={config.expandedWidth}
-                    displayValue={`${config.expandedWidth} px`}
-                    min={360}
-                    max={480}
-                    step={4}
-                    onChange={(expandedWidth) => onChange({ expandedWidth })}
-                  />
-                  <SliderField
-                    label="Rayon des angles"
-                    value={config.cornerRadius}
-                    displayValue={`${config.cornerRadius} px`}
-                    min={10}
-                    max={28}
-                    onChange={(cornerRadius) => onChange({ cornerRadius })}
-                  />
-                  {config.mode === 'notch' ? (
-                    <SliderField
-                      label="Courbure des oreilles"
-                      value={config.earSize}
-                      displayValue={`${config.earSize} px`}
-                      min={6}
-                      max={18}
-                      onChange={(earSize) => onChange({ earSize })}
-                    />
-                  ) : (
-                    <SliderField
-                      label="Marge supérieure"
-                      value={config.topOffset}
-                      displayValue={`${config.topOffset} px`}
-                      min={2}
-                      max={16}
-                      onChange={(topOffset) => onChange({ topOffset })}
-                    />
-                  )}
-                  <SliderField
-                    label="Décalage horizontal"
-                    value={config.horizontalOffset}
-                    displayValue={
-                      config.horizontalOffset === 0
-                        ? 'Centré'
-                        : `${config.horizontalOffset > 0 ? '+' : ''}${config.horizontalOffset} px`
-                    }
-                    min={-300}
-                    max={300}
-                    step={5}
-                    onChange={(horizontalOffset) => onChange({ horizontalOffset })}
-                  />
-                </div>
-
-                <div className="h-px bg-white/[0.06]" aria-hidden="true" />
-
-                {/* Surfaces & Colors */}
-                <div className="grid grid-cols-1 gap-8 sm:grid-cols-2">
-                  <div className="space-y-3">
-                    <p className="text-[13.5px] font-medium text-[#F5F5F7]">Finition de surface</p>
-                    <div className="flex flex-wrap gap-2">
-                      {SURFACE_COLORS.map((s) => {
-                        const selected = config.surfaceColor.toUpperCase() === s.value.toUpperCase();
-                        return (
-                          <button
-                            key={s.value}
-                            type="button"
-                            onClick={() => onChange({ surfaceColor: s.value })}
-                            className={`inline-flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium cursor-pointer transition-colors ${
-                              selected
-                                ? 'bg-white/[0.14] text-white ring-1 ring-white/40'
-                                : 'bg-white/[0.05] text-[#A1A1A6] hover:bg-white/[0.09] hover:text-white'
-                            }`}
-                          >
-                            <span
-                              className="h-3.5 w-3.5 rounded-full ring-1 ring-white/25"
-                              style={{ backgroundColor: s.value }}
-                              aria-hidden="true"
-                            />
-                            <span>{s.label}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  <div className="space-y-3">
-                    <p className="text-[13.5px] font-medium text-[#F5F5F7]">Couleur d’accentuation</p>
-                    <div className="flex flex-wrap items-center gap-2">
-                      {ACCENT_COLORS.map((color) => {
-                        const selected = config.accentColor.toUpperCase() === color.value.toUpperCase();
-                        return (
-                          <button
-                            key={color.value}
-                            type="button"
-                            onClick={() => onChange({ accentColor: color.value })}
-                            aria-label={color.label}
-                            title={color.label}
-                            className={`h-7 w-7 rounded-full transition-transform cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white ${
-                              selected
-                                ? 'scale-110 ring-2 ring-white ring-offset-2 ring-offset-[#0D0D10]'
-                                : 'hover:scale-105'
-                            }`}
-                            style={{ backgroundColor: color.value }}
-                          />
-                        );
-                      })}
-                      <label
-                        title="Couleur personnalisée"
-                        className="relative flex h-7 w-7 items-center justify-center rounded-full ring-1 ring-white/25 bg-white/[0.08] text-[10px] font-medium text-[#F5F5F7] cursor-pointer overflow-hidden"
-                      >
-                        +
-                        <input
-                          type="color"
-                          aria-label="Choisir une couleur personnalisée"
-                          value={config.accentColor}
-                          onChange={(e) => onChange({ accentColor: e.target.value.toUpperCase() })}
-                          className="absolute inset-0 opacity-0 cursor-pointer"
-                        />
-                      </label>
-                    </div>
-                  </div>
-                </div>
-
-                {config.mode === 'pill' && (
-                  <div className="space-y-4 pt-2">
-                    <SliderField
-                      label="Opacité du verre (pilule)"
-                      value={config.surfaceOpacity}
-                      displayValue={`${config.surfaceOpacity}%`}
-                      min={70}
-                      max={100}
-                      onChange={(surfaceOpacity) => onChange({ surfaceOpacity })}
-                    />
-                    <div className="divide-y divide-white/[0.06] border-t border-white/[0.06]">
-                      <SwitchRow
-                        id="toggle-border"
-                        title="Bordure spéculaire fine"
-                        detail="Reflet discret de 1px autour de la pilule flottante"
-                        checked={config.specularBorder}
-                        onToggle={() => onChange({ specularBorder: !config.specularBorder })}
-                      />
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {activeTab === 'typography' && (
-              <div className="space-y-8">
-                <div>
-                  <h3 className="font-display text-lg font-semibold text-[#F5F5F7]">
-                    Typographie style Apple
-                  </h3>
-                  <p className="text-xs text-[#98989D] mt-1">
-                    Rendu optique façon San Francisco avec chiffres à chasse fixe. Sur Fedora, installez <code className="text-[#D1D1D6]">rsms-inter-fonts</code> pour un rendu identique.
-                  </p>
-                </div>
-
-                {/* Live typography sample card */}
-                <div
-                  className="rounded-2xl bg-[#000000] px-6 py-5 ring-1 ring-white/[0.08] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4"
-                  style={{
-                    fontFamily: fontMeta.cssStack,
-                    letterSpacing: spacingMeta.em,
-                  }}
-                >
-                  <div>
-                    <p
-                      className="text-[#FFFFFF] leading-tight"
-                      style={{
-                        fontSize: `${(16 * (config.fontScale / 100)).toFixed(1)}px`,
-                        fontWeight: weightMeta.heading,
-                      }}
-                    >
-                      Lumière d’hiver
-                    </p>
-                    <p
-                      className="text-[#8E8E93] mt-0.5"
-                      style={{
-                        fontSize: `${(12.5 * (config.fontScale / 100)).toFixed(1)}px`,
-                        fontWeight: weightMeta.body,
-                      }}
-                    >
-                      Hélène Marchand · {fontMeta.label}
-                    </p>
-                  </div>
-                  <p
-                    className={`text-[#F5F5F7] ${config.tabularNums ? 'tabular-nums' : ''}`}
-                    style={{
-                      fontSize: `${(26 * (config.fontScale / 100)).toFixed(1)}px`,
-                      fontWeight: weightMeta.clock,
-                    }}
-                  >
-                    09:41
-                  </p>
-                </div>
-
-                {/* Font selector cards */}
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  {(Object.keys(FONT_FAMILIES) as FontFamilyId[]).map((id) => {
-                    const font = FONT_FAMILIES[id];
-                    const selected = config.fontFamily === id;
-                    return (
-                      <button
-                        key={id}
-                        type="button"
-                        onClick={() => onChange({ fontFamily: id })}
-                        className={`rounded-xl px-4 py-3.5 text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0A84FF] ${
-                          selected
-                            ? 'bg-[#17181F] ring-1 ring-[#0A84FF]/80'
-                            : 'bg-white/[0.03] ring-1 ring-white/[0.07] hover:bg-white/[0.06]'
-                        }`}
-                      >
-                        <div className="flex items-baseline justify-between gap-2">
-                          <span
-                            className="text-[15px] font-semibold text-[#F5F5F7]"
-                            style={{ fontFamily: font.cssStack }}
-                          >
-                            {font.label}
-                          </span>
-                          <span className="text-[10.5px] font-medium text-[#98989D]">
-                            {font.badge}
-                          </span>
-                        </div>
-                        <p className="mt-1 text-xs text-[#8E8E93] leading-snug">
-                          {font.description}
-                        </p>
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <div className="space-y-6">
-                  <SliderField
-                    label="Échelle du texte"
-                    value={config.fontScale}
-                    displayValue={`${config.fontScale}%`}
-                    min={85}
-                    max={120}
-                    step={1}
-                    onChange={(fontScale) => onChange({ fontScale })}
-                  />
-
-                  <div className="grid grid-cols-1 gap-6 sm:grid-cols-2">
-                    <div className="space-y-2">
-                      <p className="text-xs font-medium text-[#E5E5EA]">Graisse générale</p>
-                      <div className="flex rounded-lg bg-white/[0.06] p-1">
-                        {(Object.keys(FONT_WEIGHT_OPTIONS) as FontWeightId[]).map((w) => (
-                          <button
-                            key={w}
-                            type="button"
-                            onClick={() => onChange({ fontWeight: w })}
-                            className={`flex-1 rounded-md py-1.5 text-xs font-medium transition-colors cursor-pointer ${
-                              config.fontWeight === w
-                                ? 'bg-[#F5F5F7] text-[#070708]'
-                                : 'text-[#A1A1A6] hover:text-white'
-                            }`}
-                          >
-                            {FONT_WEIGHT_OPTIONS[w].label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div className="space-y-2">
-                      <p className="text-xs font-medium text-[#E5E5EA]">Espacement optique</p>
-                      <div className="flex rounded-lg bg-white/[0.06] p-1">
-                        {(Object.keys(LETTER_SPACING_OPTIONS) as LetterSpacingId[]).map((sp) => (
-                          <button
-                            key={sp}
-                            type="button"
-                            onClick={() => onChange({ letterSpacing: sp })}
-                            className={`flex-1 rounded-md py-1.5 text-xs font-medium transition-colors cursor-pointer ${
-                              config.letterSpacing === sp
-                                ? 'bg-[#F5F5F7] text-[#070708]'
-                                : 'text-[#A1A1A6] hover:text-white'
-                            }`}
-                          >
-                            {LETTER_SPACING_OPTIONS[sp].label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="divide-y divide-white/[0.06] border-t border-white/[0.06]">
-                  <SwitchRow
-                    id="toggle-tabular"
-                    title="Chiffres à chasse fixe (tabular-nums)"
-                    detail="Évite que l’horloge et le minuteur ne bougent d’un pixel chaque seconde"
-                    checked={config.tabularNums}
-                    onToggle={() => onChange({ tabularNums: !config.tabularNums })}
-                  />
-                </div>
-              </div>
-            )}
-
-            {activeTab === 'behavior' && (
-              <div className="space-y-8">
-                <div>
-                  <h3 className="font-display text-lg font-semibold text-[#F5F5F7]">
-                    Comportement et affichage
-                  </h3>
-                  <p className="text-xs text-[#98989D] mt-1">
-                    Définissez ce que l’îlot affiche au repos et comment il réagit à la souris.
-                  </p>
-                </div>
-
-                <div className="grid grid-cols-1 gap-6 sm:grid-cols-2">
-                  <div className="space-y-2 sm:col-span-2">
-                    <p className="text-xs font-medium text-[#E5E5EA]">Contenu au repos</p>
-                    <div className="flex flex-wrap sm:flex-nowrap rounded-lg bg-white/[0.06] p-1 gap-1 sm:gap-0">
-                      {([
-                        { id: 'ambient', label: 'Présence' },
-                        { id: 'wave', label: 'Onde' },
-                        { id: 'dot', label: 'Orbe' },
-                        { id: 'clock', label: 'Heure' },
-                        { id: 'minimal', label: 'Vide' },
-                      ] as Array<{ id: IdleContentMode; label: string }>).map((opt) => (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          onClick={() => onChange({ idleContent: opt.id })}
-                          className={`flex-1 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
-                            config.idleContent === opt.id
-                              ? 'bg-[#F5F5F7] text-[#070708]'
-                              : 'text-[#A1A1A6] hover:text-white'
-                          }`}
-                        >
-                          {opt.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="space-y-2">
-                    <p className="text-xs font-medium text-[#E5E5EA]">Format de l’horloge</p>
-                    <div className="flex rounded-lg bg-white/[0.06] p-1">
-                      {([
-                        { id: '24h', label: '24 heures' },
-                        { id: '12h', label: '12 heures (AM/PM)' },
-                      ] as Array<{ id: ClockFormat; label: string }>).map((opt) => (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          onClick={() => onChange({ clockFormat: opt.id })}
-                          className={`flex-1 rounded-md py-1.5 text-xs font-medium transition-colors cursor-pointer ${
-                            config.clockFormat === opt.id
-                              ? 'bg-[#F5F5F7] text-[#070708]'
-                              : 'text-[#A1A1A6] hover:text-white'
-                          }`}
-                        >
-                          {opt.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="space-y-2">
-                    <p className="text-xs font-medium text-[#E5E5EA]">Onglet par défaut à l’ouverture</p>
-                    <div className="flex rounded-lg bg-white/[0.06] p-1">
-                      {([
-                        { id: 'media', label: 'Média' },
-                        { id: 'timer', label: 'Minuteur' },
-                      ] as Array<{ id: DefaultTabId; label: string }>).map((opt) => (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          onClick={() => onChange({ defaultTab: opt.id })}
-                          className={`flex-1 rounded-md py-1.5 text-xs font-medium transition-colors cursor-pointer ${
-                            config.defaultTab === opt.id
-                              ? 'bg-[#F5F5F7] text-[#070708]'
-                              : 'text-[#A1A1A6] hover:text-white'
-                          }`}
-                        >
-                          {opt.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="space-y-2">
-                    <p className="text-xs font-medium text-[#E5E5EA]">Indicateur média compact</p>
-                    <div className="flex rounded-lg bg-white/[0.06] p-1">
-                      {([
-                        { id: 'equalizer', label: 'Égaliseur' },
-                        { id: 'art-only', label: 'Pochette' },
-                        { id: 'minimal', label: 'Titre seul' },
-                      ] as Array<{ id: MediaIndicatorMode; label: string }>).map((opt) => (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          onClick={() => onChange({ mediaIndicator: opt.id })}
-                          className={`flex-1 rounded-md py-1.5 text-xs font-medium transition-colors cursor-pointer ${
-                            config.mediaIndicator === opt.id
-                              ? 'bg-[#F5F5F7] text-[#070708]'
-                              : 'text-[#A1A1A6] hover:text-white'
-                          }`}
-                        >
-                          {opt.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <SliderField
-                    label="Délai d’ouverture au survol"
-                    value={config.hoverDelayMs}
-                    displayValue={`${config.hoverDelayMs} ms`}
-                    min={0}
-                    max={500}
-                    step={20}
-                    onChange={(hoverDelayMs) => onChange({ hoverDelayMs })}
-                  />
-
-                  <SliderField
-                    label="Fermeture automatique"
-                    value={config.autoCollapseSec}
-                    displayValue={config.autoCollapseSec === 0 ? 'Désactivée' : `${config.autoCollapseSec} s`}
-                    min={0}
-                    max={15}
-                    step={1}
-                    onChange={(autoCollapseSec) => onChange({ autoCollapseSec })}
-                  />
-                </div>
-
-                <div className="divide-y divide-white/[0.06] border-t border-white/[0.06]">
-                  <SwitchRow
-                    id="toggle-hover"
-                    title="Ouvrir au survol"
-                    detail="Déplie l’îlot dès que le curseur s’y arrête"
-                    checked={config.expandOnHover}
-                    onToggle={() => onChange({ expandOnHover: !config.expandOnHover })}
-                  />
-                  <SwitchRow
-                    id="toggle-seconds"
-                    title="Afficher les secondes dans l’horloge"
-                    detail="Ajoute les secondes à côté des heures et minutes"
-                    checked={config.showSeconds}
-                    onToggle={() => onChange({ showSeconds: !config.showSeconds })}
-                  />
-                  <SwitchRow
-                    id="toggle-compact-title"
-                    title="Afficher le titre en mode compact"
-                    detail="Montre le nom du morceau dans la barre repliée"
-                    checked={config.compactShowTitle}
-                    onToggle={() => onChange({ compactShowTitle: !config.compactShowTitle })}
-                  />
-                  <SwitchRow
-                    id="toggle-clock"
-                    title="Masquer l’horloge native GNOME"
-                    detail="Recommandé quand l’îlot est centré : évite que la date et l’heure dépassent derrière"
-                    checked={config.hideClockOnBar}
-                    onToggle={() => onChange({ hideClockOnBar: !config.hideClockOnBar })}
-                  />
-                  <SwitchRow
-                    id="toggle-fullscreen"
-                    title="Masquer en plein écran"
-                    detail="Disparaît automatiquement lors de la lecture de vidéos ou jeux"
-                    checked={config.hideOnFullscreen}
-                    onToggle={() => onChange({ hideOnFullscreen: !config.hideOnFullscreen })}
-                  />
-                </div>
-              </div>
-            )}
-
-            {activeTab === 'animation' && (
-              <div className="space-y-8">
-                <div>
-                  <h3 className="font-display text-lg font-semibold text-[#F5F5F7]">
-                    Animation et minuteur
-                  </h3>
-                  <p className="text-xs text-[#98989D] mt-1">
-                    Calibrez la physique Clutter et la durée de votre minuteur par défaut.
-                  </p>
-                </div>
-
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                  {(Object.keys(ANIMATION_CURVES) as Array<keyof typeof ANIMATION_CURVES>).map(
-                    (key) => {
-                      const curve = ANIMATION_CURVES[key];
-                      const selected = config.animationPreset === key;
-                      return (
-                        <button
-                          key={key}
-                          type="button"
-                          onClick={() => onChange({ animationPreset: key })}
-                          className={`rounded-xl px-4 py-3.5 text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0A84FF] ${
-                            selected
-                              ? 'bg-[#17181F] ring-1 ring-[#0A84FF]/80'
-                              : 'bg-white/[0.03] ring-1 ring-white/[0.07] hover:bg-white/[0.06]'
-                          }`}
-                        >
-                          <p className="text-[13.5px] font-medium text-[#F5F5F7]">{curve.label}</p>
-                          <p className="mt-1 text-xs text-[#98989D] leading-snug">
-                            {curve.description}
-                          </p>
-                        </button>
-                      );
-                    }
-                  )}
-                </div>
-
-                <div className="grid grid-cols-1 gap-x-8 gap-y-6 sm:grid-cols-2">
-                  <SliderField
-                    label="Durée de transition"
-                    value={config.animationDurationMs}
-                    displayValue={`${config.animationDurationMs} ms`}
-                    min={180}
-                    max={700}
-                    step={20}
-                    onChange={(animationDurationMs) => onChange({ animationDurationMs })}
-                  />
-
-                  <div className="space-y-2">
-                    <p className="text-xs font-medium text-[#E5E5EA]">Minuteur par défaut</p>
-                    <div className="flex flex-wrap gap-1.5">
-                      {TIMER_PRESET_MINUTES.map((min) => (
-                        <button
-                          key={min}
-                          type="button"
-                          onClick={() => onChange({ defaultTimerMin: min })}
-                          className={`rounded-lg px-3 py-1.5 text-xs font-medium cursor-pointer transition-colors tabular-nums ${
-                            config.defaultTimerMin === min
-                              ? 'bg-[#FF9F0A] text-[#070708]'
-                              : 'bg-white/[0.06] text-[#D1D1D6] hover:bg-white/[0.12]'
-                          }`}
-                        >
-                          {min} min
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="space-y-2">
-                    <label htmlFor="gnome-version-select" className="block text-xs font-medium text-[#E5E5EA]">
-                      Version GNOME / Fedora cible
-                    </label>
-                    <select
-                      id="gnome-version-select"
-                      value={config.gnomeVersion}
-                      onChange={(e) =>
-                        onChange({ gnomeVersion: e.target.value as IslandConfig['gnomeVersion'] })
-                      }
-                      className="w-full rounded-lg bg-[#141418] px-3.5 py-2 text-[13px] text-[#F5F5F7] ring-1 ring-white/[0.12] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0A84FF] cursor-pointer"
-                    >
-                      {GNOME_VERSIONS.map((v) => (
-                        <option key={v.value} value={v.value} className="bg-[#111114] text-[#F5F5F7]">
-                          GNOME {v.value} · {v.fedoraLabel}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-
-                <div className="divide-y divide-white/[0.06] border-t border-white/[0.06]">
-                  <SwitchRow
-                    id="toggle-eq"
-                    title="Animer l’égaliseur audio"
-                    detail="Fait onduler les 4 barres pendant la lecture MPRIS"
-                    checked={config.animateEqualizer}
-                    onToggle={() => onChange({ animateEqualizer: !config.animateEqualizer })}
-                  />
-                </div>
-              </div>
-            )}
-
-            {activeTab === 'modules' && (
-              <div className="space-y-6">
-                <div className="flex items-baseline justify-between gap-2">
-                  <div>
-                    <h3 className="font-display text-lg font-semibold text-[#F5F5F7]">
-                      Modules inclus
-                    </h3>
-                    <p className="text-xs text-[#98989D] mt-1">
-                      Les 5 modules et fonctions avancées ci-dessous sont compilés nativement dans l’extension GNOME v12.
-                    </p>
-                  </div>
-                  <span className="text-xs font-medium text-[#98989D] tabular-nums shrink-0">
-                    {Object.values(config.modules).filter(Boolean).length} / 5 actifs
-                  </span>
-                </div>
-
-                <div className="divide-y divide-white/[0.06] border-t border-white/[0.06]">
-                  {MODULE_LABELS.map((mod) => {
-                    const enabled = config.modules[mod.key];
-                    return (
-                      <SwitchRow
-                        key={mod.key}
-                        id={`mod-${mod.key}`}
-                        title={mod.title}
-                        detail={mod.detail}
-                        checked={enabled}
-                        accentColor="#30D158"
-                        onToggle={() => onToggleModule(mod.key)}
-                      />
-                    );
-                  })}
-                </div>
-
-                <div className="pt-4 space-y-2 border-t border-white/[0.06]">
-                  <p className="text-xs font-semibold text-[#E5E5EA]">Fonctions avancées Apple</p>
-                  <div className="divide-y divide-white/[0.06]">
-                    <SwitchRow
-                      id="toggle-adaptive-color"
-                      title="Couleur adaptative de la pochette"
-                      detail="Teinte dynamiquement l’onde audio et la lentille selon l’album en cours"
-                      checked={config.adaptiveAlbumColor}
-                      onToggle={() => onChange({ adaptiveAlbumColor: !config.adaptiveAlbumColor })}
-                    />
-                    <SwitchRow
-                      id="toggle-privacy-bt"
-                      title="Micro / caméra & Bluetooth (AirPods)"
-                      detail="Points de confidentialité orange/vert, muet rapide et alerte batterie casque"
-                      checked={config.privacyIndicators}
-                      onToggle={() => onChange({ privacyIndicators: !config.privacyIndicators })}
-                    />
-                    <SwitchRow
-                      id="toggle-live-activities"
-                      title="Activités en direct (Batterie, Capture, Pomodoro)"
-                      detail="Alerte charge/batterie faible, indicateur enregistrement d’écran et cycles Focus"
-                      checked={config.liveActivities}
-                      onToggle={() => onChange({ liveActivities: !config.liveActivities })}
-                    />
-                  </div>
-                </div>
-              </div>
-            )}
           </div>
+
+          {customProfiles.length > 0 && (
+            <div className="flex flex-wrap gap-1.5">
+              {customProfiles.map((p) => (
+                <div key={p.id} className="inline-flex items-center gap-1 rounded-lg bg-white/[0.06] px-2 py-1 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() => onApplyCustomProfile(p)}
+                    className="text-white/85 hover:text-white"
+                  >
+                    {p.name}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onDeleteCustomProfile(p.id)}
+                    className="text-white/35 hover:text-red-400"
+                    aria-label={`Supprimer le profil ${p.name}`}
+                  >
+                    <Trash2 className="h-3 w-3" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       </div>
-    </section>
+
+      {/* Corps des réglages défilable */}
+      <div className="ilot-scroll max-h-[68vh] space-y-5 overflow-y-auto p-4">
+        {/* 1. MODE REPOS & COMPAGNONS MIGNONS */}
+        <Section
+          title="Mode repos & compagnons"
+          sectionId="idle"
+          keywords="repos chat yeux mochi kawaii kaomoji orbite heure date batterie météo cpu ram sites texte rebours minimal ambient pulse aurora stereo wave"
+          search={search}
+          onReset={onResetSection}
+        >
+          <div className="flex gap-1 text-[11.5px]">
+            {(['Compagnons', 'Vivants', 'Infos', 'Sobre'] as const).map((g) => (
+              <button
+                key={g}
+                type="button"
+                onClick={() => setIdleGroup(g)}
+                className={`rounded-md px-2.5 py-1 transition ${
+                  idleGroup === g ? 'bg-white/14 font-medium text-white' : 'text-white/45 hover:text-white/80'
+                }`}
+              >
+                {g}
+              </button>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-2 gap-1.5">
+            {visibleIdleModes.map((opt) => {
+              const selected = config.idleContent === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => {
+                    onChange({ idleContent: opt.id });
+                    onPreviewState('idle', false);
+                  }}
+                  className={`rounded-xl border px-2.5 py-2 text-left transition last:odd:col-span-2 ${
+                    selected
+                      ? 'border-[#0A84FF]/70 bg-[#0A84FF]/15 text-white'
+                      : 'border-white/[0.07] bg-white/[0.025] text-white/75 hover:border-white/20'
+                  }`}
+                >
+                  <div className="text-[12.5px] font-medium">{opt.label}</div>
+                  <div className="truncate text-[10.5px] text-white/45">{opt.description}</div>
+                </button>
+              );
+            })}
+          </div>
+
+          {config.idleContent === 'kaomoji' && (
+            <div className="grid grid-cols-3 gap-1.5 pt-1">
+              {(Object.keys(KAOMOJI_OPTIONS) as KaomojiId[]).map((k) => (
+                <button
+                  key={k}
+                  type="button"
+                  onClick={() => {
+                    onChange({ kaomojiChoice: k });
+                    onPreviewState('idle', false);
+                  }}
+                  className={`rounded-lg py-1.5 text-xs transition ${
+                    config.kaomojiChoice === k ? 'bg-white text-[#08090C]' : 'bg-white/[0.06] text-white/80'
+                  }`}
+                >
+                  {KAOMOJI_OPTIONS[k].face}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {config.idleContent === 'custom-text' && (
+            <input
+              type="text"
+              maxLength={28}
+              value={config.customIdleText}
+              onChange={(e) => {
+                onChange({ customIdleText: e.target.value });
+                onPreviewState('idle', false);
+              }}
+              placeholder="Votre texte court…"
+              className="w-full rounded-lg border border-white/[0.1] bg-black/40 px-3 py-1.5 text-xs text-white focus:border-[#0A84FF] focus:outline-none"
+            />
+          )}
+
+          {config.idleContent === 'countdown' && (
+            <div className="grid grid-cols-2 gap-2">
+              <input
+                type="text"
+                maxLength={18}
+                value={config.countdownLabel}
+                onChange={(e) => onChange({ countdownLabel: e.target.value })}
+                placeholder="Titre (ex: Vacances)"
+                className="rounded-lg border border-white/[0.1] bg-black/40 px-2.5 py-1.5 text-xs text-white focus:border-[#0A84FF] focus:outline-none"
+              />
+              <input
+                type="datetime-local"
+                value={config.countdownTargetIso}
+                onChange={(e) => onChange({ countdownTargetIso: e.target.value })}
+                className="rounded-lg border border-white/[0.1] bg-black/40 px-2 py-1.5 text-xs text-white focus:border-[#0A84FF] focus:outline-none"
+              />
+            </div>
+          )}
+
+          {config.idleContent === 'weather' && (
+            <div className="space-y-2">
+              <Toggle
+                label="Activer la météo réseau (opt-in)"
+                checked={config.enableWeather}
+                onChange={(v) => onChange({ enableWeather: v })}
+              />
+              <input
+                type="text"
+                value={config.weatherCity}
+                onChange={(e) => onChange({ weatherCity: e.target.value })}
+                placeholder="Ville (ex: Paris)"
+                className="w-full rounded-lg border border-white/[0.1] bg-black/40 px-2.5 py-1.5 text-xs text-white focus:border-[#0A84FF] focus:outline-none"
+              />
+            </div>
+          )}
+
+          {(config.idleContent === 'cpu' || config.idleContent === 'memory') && (
+            <Toggle
+              label="Autoriser la lecture /proc (CPU & RAM)"
+              hint="Désactivé par défaut pour préserver la batterie."
+              checked={config.enableSystemIdle}
+              onChange={(v) => onChange({ enableSystemIdle: v })}
+            />
+          )}
+
+          {(config.idleContent === 'clock' || config.idleContent === 'date') && (
+            <div className="flex items-center justify-between pt-1">
+              <div className="flex gap-1.5 text-xs">
+                {(['24h', '12h'] as const).map((fmt) => (
+                  <button
+                    key={fmt}
+                    type="button"
+                    onClick={() => onChange({ clockFormat: fmt })}
+                    className={`rounded-md px-2.5 py-1 ${
+                      config.clockFormat === fmt ? 'bg-white text-[#08090C] font-medium' : 'bg-white/[0.06] text-white/70'
+                    }`}
+                  >
+                    {fmt}
+                  </button>
+                ))}
+              </div>
+              <Toggle
+                label="Secondes"
+                checked={config.showSeconds}
+                onChange={(v) => onChange({ showSeconds: v })}
+              />
+            </div>
+          )}
+        </Section>
+
+        {/* 2. TAILLE & GÉOMÉTRIE */}
+        <Section
+          title="Taille & position"
+          sectionId="geometry"
+          keywords="largeur hauteur arrondi marge position encoche pilule écran moniteur intégré"
+          search={search}
+          onReset={onResetSection}
+        >
+          <div className="grid grid-cols-2 gap-1.5">
+            {(['notch', 'pill'] as const).map((m) => (
+              <button
+                key={m}
+                type="button"
+                onClick={() => onChange({ mode: m, nativeMode: m === 'notch' })}
+                className={`rounded-lg py-1.5 text-xs font-medium transition ${
+                  config.mode === m ? 'bg-white text-[#08090C]' : 'bg-white/[0.06] text-white/70'
+                }`}
+              >
+                {m === 'notch' ? 'Encoche intégrée' : 'Pilule flottante'}
+              </button>
+            ))}
+          </div>
+
+          <Slider label="Largeur compacte" value={config.compactWidth} min={130} max={280} step={2} unit=" px" onChange={(v) => onChange({ compactWidth: v })} />
+          <Slider label="Hauteur compacte" value={config.compactHeight} min={24} max={44} unit=" px" onChange={(v) => onChange({ compactHeight: v })} />
+          <Slider label="Largeur ouverte" value={config.expandedWidth} min={360} max={480} step={4} unit=" px" onChange={(v) => onChange({ expandedWidth: v })} />
+
+          {mode === 'advanced' && (
+            <>
+              <Slider label="Arrondi carte ouverte" value={config.cardRadius} min={16} max={44} unit=" px" onChange={(v) => onChange({ cardRadius: v })} />
+              <Slider label="Courbure oreilles" value={config.earSize} min={0} max={18} unit=" px" onChange={(v) => onChange({ earSize: v })} />
+              <Slider label="Distance du haut (-1 = auto)" value={config.topDistance} min={-1} max={40} unit=" px" onChange={(v) => onChange({ topDistance: v })} />
+              <Slider label="Décalage horizontal" value={config.horizontalOffset} min={-300} max={300} step={5} unit=" px" onChange={(v) => onChange({ horizontalOffset: v })} />
+              <Slider label="Écran cible (-1 = principal)" value={config.monitorIndex} min={-1} max={7} onChange={(v) => onChange({ monitorIndex: v })} />
+            </>
+          )}
+        </Section>
+
+        {/* 3. APPARENCE & COULEURS */}
+        <Section
+          title="Apparence & couleurs"
+          sectionId="appearance"
+          keywords="couleur opacité bordure accent barre noire oled graphite icônes pochette"
+          search={search}
+          onReset={onResetSection}
+        >
+          <div className="space-y-2">
+            <div className="text-[11.5px] text-white/50">Surface de l’îlot</div>
+            <div className="flex gap-2">
+              {SURFACE_COLORS.map((c) => (
+                <button
+                  key={c.value}
+                  type="button"
+                  onClick={() => onChange({ surfaceColor: c.value })}
+                  className={`flex-1 rounded-lg border py-1.5 text-[11.5px] transition ${
+                    config.surfaceColor === c.value ? 'border-white text-white' : 'border-white/10 text-white/60'
+                  }`}
+                  style={{ backgroundColor: c.value }}
+                >
+                  {c.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <div className="text-[11.5px] text-white/50">Couleur d’accent</div>
+            <div className="flex flex-wrap gap-2">
+              {ACCENT_COLORS.map((c) => (
+                <button
+                  key={c.value}
+                  type="button"
+                  aria-label={c.label}
+                  onClick={() => onChange({ accentColor: c.value })}
+                  className={`h-6 w-6 rounded-full transition ${
+                    config.accentColor === c.value ? 'scale-110 ring-2 ring-white ring-offset-2 ring-offset-[#0E1015]' : ''
+                  }`}
+                  style={{ backgroundColor: c.value }}
+                />
+              ))}
+            </div>
+          </div>
+
+          <Toggle label="Mode intégré (barre noire)" checked={config.nativeMode} onChange={(v) => onChange({ nativeMode: v })} />
+          {config.nativeMode && (
+            <div className="flex gap-1.5">
+              {BAR_COLOR_CHOICES.map(([val, lbl]) => (
+                <button
+                  key={val}
+                  type="button"
+                  onClick={() => onChange({ barColor: val })}
+                  className={`flex-1 rounded-md py-1 text-[11px] ${
+                    config.barColor === val ? 'bg-white text-[#08090C] font-medium' : 'bg-white/[0.06] text-white/65'
+                  }`}
+                >
+                  {lbl}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {mode === 'advanced' && (
+            <>
+              <Slider label="Opacité" value={config.surfaceOpacity} min={70} max={100} unit="%" onChange={(v) => onChange({ surfaceOpacity: v })} />
+              <Toggle label="Bordure spéculaire" checked={config.specularBorder} onChange={(v) => onChange({ specularBorder: v })} />
+              {config.specularBorder && (
+                <Slider label="Intensité bordure" value={config.borderOpacity} min={0} max={40} unit="%" onChange={(v) => onChange({ borderOpacity: v })} />
+              )}
+              <Toggle label="Couleur adaptative de la pochette" checked={config.adaptiveAlbumColor} onChange={(v) => onChange({ adaptiveAlbumColor: v })} />
+            </>
+          )}
+        </Section>
+
+        {/* 4. ONDES MUSICALES */}
+        <Section
+          title="Ondes musicales"
+          sectionId="waves"
+          keywords="onde equalizer barre musique couleur nombre épaisseur hauteur espacement vitesse"
+          search={search}
+          onReset={onResetSection}
+        >
+          <p className="text-[11.5px] leading-snug text-white/45">
+            La musique reste pure : pochette et ondes uniquement en compact, aucun bouton ajouté en mode ouvert.
+          </p>
+          <Toggle
+            label="Animer les ondes"
+            checked={config.animateEqualizer}
+            onChange={(v) => {
+              onChange({ animateEqualizer: v });
+              onPreviewState('media', false);
+            }}
+          />
+          <div className="flex flex-wrap gap-1.5">
+            {WAVE_COLOR_CHOICES.map(([val, lbl]) => (
+              <button
+                key={val}
+                type="button"
+                onClick={() => {
+                  onChange({ waveColor: val });
+                  onPreviewState('media', false);
+                }}
+                className={`rounded-md px-2 py-1 text-[11px] transition ${
+                  config.waveColor === val ? 'bg-white text-[#08090C] font-medium' : 'bg-white/[0.06] text-white/70'
+                }`}
+              >
+                {lbl}
+              </button>
+            ))}
+          </div>
+
+          {mode === 'advanced' && (
+            <>
+              <Slider label="Nombre de barres" value={config.waveCount} min={3} max={9} onChange={(v) => onChange({ waveCount: v })} />
+              <Slider label="Épaisseur" value={config.waveThickness} min={2} max={5} unit=" px" onChange={(v) => onChange({ waveThickness: v })} />
+              <Slider label="Hauteur max" value={config.waveHeight} min={8} max={28} unit=" px" onChange={(v) => onChange({ waveHeight: v })} />
+              <Slider label="Espacement" value={config.waveSpacing} min={2} max={6} unit=" px" onChange={(v) => onChange({ waveSpacing: v })} />
+              <div className="flex gap-1.5">
+                {(['calm', 'normal', 'lively'] as const).map((sp) => (
+                  <button
+                    key={sp}
+                    type="button"
+                    onClick={() => onChange({ waveSpeed: sp })}
+                    className={`flex-1 rounded-md py-1 text-xs ${
+                      config.waveSpeed === sp ? 'bg-white text-[#08090C] font-medium' : 'bg-white/[0.06] text-white/65'
+                    }`}
+                  >
+                    {sp === 'calm' ? 'Douce' : sp === 'lively' ? 'Vive' : 'Normale'}
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+        </Section>
+
+        {/* 5. ANIMATIONS & TYPOGRAPHIE (Avancé ou recherche) */}
+        {(mode === 'advanced' || search.trim() !== '') && (
+          <>
+            <Section
+              title="Animations"
+              sectionId="animations"
+              keywords="animation rebond ressort soie précis durée réduire"
+              search={search}
+              onReset={onResetSection}
+            >
+              <div className="grid grid-cols-3 gap-1.5">
+                {(['macbook', 'silk', 'crisp'] as const).map((p) => (
+                  <button
+                    key={p}
+                    type="button"
+                    onClick={() => onChange({ animationPreset: p })}
+                    className={`rounded-lg py-1.5 text-xs font-medium ${
+                      config.animationPreset === p ? 'bg-white text-[#08090C]' : 'bg-white/[0.06] text-white/70'
+                    }`}
+                  >
+                    {ANIMATION_CURVES[p].label.split(' ')[0]}
+                  </button>
+                ))}
+              </div>
+              <Slider label="Durée" value={config.animationDurationMs} min={180} max={700} step={20} unit=" ms" onChange={(v) => onChange({ animationDurationMs: v })} />
+              <Slider label="Rebond" value={config.bounceStrength} min={0} max={100} unit="%" onChange={(v) => onChange({ bounceStrength: v })} />
+              <Toggle label="Réduire les animations" checked={config.reduceMotion} onChange={(v) => onChange({ reduceMotion: v })} />
+            </Section>
+
+            <Section
+              title="Typographie"
+              sectionId="typography"
+              keywords="police font sf pro inter adwaita taille graisse espacement tabulaire"
+              search={search}
+              onReset={onResetSection}
+            >
+              <div className="grid grid-cols-2 gap-1.5">
+                {(Object.keys(FONT_FAMILIES) as FontFamilyId[]).map((f) => (
+                  <button
+                    key={f}
+                    type="button"
+                    onClick={() => onChange({ fontFamily: f })}
+                    className={`rounded-lg py-1.5 text-xs ${
+                      config.fontFamily === f ? 'bg-white text-[#08090C] font-medium' : 'bg-white/[0.06] text-white/70'
+                    }`}
+                  >
+                    {FONT_FAMILIES[f].label}
+                  </button>
+                ))}
+              </div>
+              <Slider label="Échelle du texte" value={config.fontScale} min={85} max={120} unit="%" onChange={(v) => onChange({ fontScale: v })} />
+              <div className="grid grid-cols-3 gap-1.5">
+                {(Object.keys(FONT_WEIGHT_OPTIONS) as FontWeightId[]).map((w) => (
+                  <button
+                    key={w}
+                    type="button"
+                    onClick={() => onChange({ fontWeight: w })}
+                    className={`rounded-md py-1 text-xs ${
+                      config.fontWeight === w ? 'bg-white text-[#08090C] font-medium' : 'bg-white/[0.06] text-white/70'
+                    }`}
+                  >
+                    {FONT_WEIGHT_OPTIONS[w].label}
+                  </button>
+                ))}
+              </div>
+              <div className="grid grid-cols-3 gap-1.5">
+                {(Object.keys(LETTER_SPACING_OPTIONS) as LetterSpacingId[]).map((ls) => (
+                  <button
+                    key={ls}
+                    type="button"
+                    onClick={() => onChange({ letterSpacing: ls })}
+                    className={`rounded-md py-1 text-xs ${
+                      config.letterSpacing === ls ? 'bg-white text-[#08090C] font-medium' : 'bg-white/[0.06] text-white/70'
+                    }`}
+                  >
+                    {LETTER_SPACING_OPTIONS[ls].label}
+                  </button>
+                ))}
+              </div>
+              <Toggle label="Chiffres tabulaires" checked={config.tabularNums} onChange={(v) => onChange({ tabularNums: v })} />
+            </Section>
+          </>
+        )}
+
+        {/* 6. COMPORTEMENT & GESTES */}
+        <Section
+          title="Comportement & écrans"
+          sectionId="behavior"
+          keywords="survol clic geste balayage molette horloge plein écran partage verrouillé"
+          search={search}
+          onReset={onResetSection}
+        >
+          <Toggle label="Masquer l’horloge native GNOME" checked={config.hideClockOnBar} onChange={(v) => onChange({ hideClockOnBar: v })} />
+          <Toggle label="Ouvrir au survol" checked={config.expandOnHover} onChange={(v) => onChange({ expandOnHover: v })} />
+          <Toggle label="Pilule écran verrouillé (sobre)" hint="Heure uniquement, aucune donnée privée." checked={config.lockScreenPill} onChange={(v) => onChange({ lockScreenPill: v })} />
+          <Toggle label="Masquer en plein écran" checked={config.hideOnFullscreen} onChange={(v) => onChange({ hideOnFullscreen: v })} />
+          <Toggle label="Masquer en partage d’écran" checked={config.hideSharing} onChange={(v) => onChange({ hideSharing: v })} />
+          <Toggle label="Balayage horizontal : piste suivante" checked={config.swipeTracks} onChange={(v) => onChange({ swipeTracks: v })} />
+          {mode === 'advanced' && (
+            <>
+              <Slider label="Délai au survol" value={config.hoverDelayMs} min={0} max={500} step={20} unit=" ms" onChange={(v) => onChange({ hoverDelayMs: v })} />
+              <Slider label="Fermeture auto (0 = rapide)" value={config.autoCollapseSec} min={0} max={15} unit=" s" onChange={(v) => onChange({ autoCollapseSec: v })} />
+              <Toggle
+                label="Titre en mode média compact"
+                hint="Laissez désactivé pour respecter le design pur Apple."
+                checked={config.compactShowTitle}
+                onChange={(v) => onChange({ compactShowTitle: v })}
+              />
+            </>
+          )}
+        </Section>
+
+        {/* 7. ALERTES & HEURES SILENCIEUSES */}
+        {(mode === 'advanced' || search.trim() !== '') && (
+          <Section
+            title="Alertes & heures silencieuses"
+            sectionId="alerts"
+            keywords="alerte réseau vpn bluetooth majuscules micro caméra fedora température mémoire git push téléchargement silence"
+            search={search}
+            onReset={onResetSection}
+          >
+            <Toggle label="Heures silencieuses" checked={config.quietHoursEnabled} onChange={(v) => onChange({ quietHoursEnabled: v })} />
+            {config.quietHoursEnabled && (
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  type="time"
+                  value={config.quietHoursStart}
+                  onChange={(e) => onChange({ quietHoursStart: e.target.value })}
+                  className="rounded-lg border border-white/[0.1] bg-black/40 px-2.5 py-1 text-xs text-white"
+                />
+                <input
+                  type="time"
+                  value={config.quietHoursEnd}
+                  onChange={(e) => onChange({ quietHoursEnd: e.target.value })}
+                  className="rounded-lg border border-white/[0.1] bg-black/40 px-2.5 py-1 text-xs text-white"
+                />
+              </div>
+            )}
+            <Slider label="Durée des alertes" value={config.alertDurationSec} min={2} max={15} unit=" s" onChange={(v) => onChange({ alertDurationSec: v })} />
+            <Toggle label="Fin de commande / git push" hint="Via le hook bash ilot-shell.sh" checked={config.enableCommandAlert} onChange={(v) => onChange({ enableCommandAlert: v })} />
+            <Toggle label="Ne pas déranger" checked={config.enableDndAlert} onChange={(v) => onChange({ enableDndAlert: v })} />
+            <Toggle label="Capture d’écran (miniature)" checked={config.enableScreenshotAction} onChange={(v) => onChange({ enableScreenshotAction: v })} />
+            <Toggle label="Clé USB & éjection" checked={config.enableUsbAlert} onChange={(v) => onChange({ enableUsbAlert: v })} />
+            <Toggle label="Réseau & hors ligne" checked={config.enableNetworkAlert} onChange={(v) => onChange({ enableNetworkAlert: v })} />
+            <Toggle label="Verrouillage majuscules" checked={config.enableCapsLockAlert} onChange={(v) => onChange({ enableCapsLockAlert: v })} />
+            <Toggle label="Rappel de rendez-vous" checked={config.enableCalendarAlert} onChange={(v) => onChange({ enableCalendarAlert: v })} />
+            <Toggle label="Toast « Copié » (couleur)" checked={config.enableColorPickerToast} onChange={(v) => onChange({ enableColorPickerToast: v })} />
+            <Toggle label="Alerte mémoire élevée (opt-in)" checked={config.enableMemAlert} onChange={(v) => onChange({ enableMemAlert: v })} />
+            <Toggle label="Alerte température (opt-in)" checked={config.enableTempAlert} onChange={(v) => onChange({ enableTempAlert: v })} />
+            <Toggle label="Mises à jour Fedora (opt-in)" checked={config.enableUpdatesAlert} onChange={(v) => onChange({ enableUpdatesAlert: v })} />
+          </Section>
+        )}
+
+        {/* 8. RÈGLES & SURVEILLANCE */}
+        {(mode === 'advanced' || search.trim() !== '') && (
+          <Section
+            title="Règles & surveillance"
+            sectionId="rules"
+            keywords="règle profil nuit batterie site url disque intervalle"
+            search={search}
+            onReset={onResetSection}
+          >
+            <Toggle label="Basculer de profil la nuit" checked={config.autoRuleNight} onChange={(v) => onChange({ autoRuleNight: v })} />
+            <Toggle label="Basculer sur batterie faible" checked={config.autoRuleBattery} onChange={(v) => onChange({ autoRuleBattery: v })} />
+            {config.autoRuleBattery && (
+              <Slider label="Seuil batterie" value={config.autoRuleBatteryPct} min={5} max={50} unit="%" onChange={(v) => onChange({ autoRuleBatteryPct: v })} />
+            )}
+            <div className="space-y-1.5 pt-1">
+              <label className="text-[12px] text-white/65">Sites à surveiller (opt-in, virgules)</label>
+              <input
+                type="text"
+                value={config.monitoredSites}
+                onChange={(e) => onChange({ monitoredSites: e.target.value })}
+                placeholder="https://mon-site.fr, https://api.exemple.com"
+                className="w-full rounded-lg border border-white/[0.1] bg-black/40 px-2.5 py-1.5 text-xs text-white placeholder:text-white/30 focus:border-[#0A84FF] focus:outline-none"
+              />
+            </div>
+            <Slider label="Alerte disque libre sous" value={config.diskThreshold} min={0} max={50} unit="%" onChange={(v) => onChange({ diskThreshold: v })} />
+          </Section>
+        )}
+
+        {/* 9. MODULES */}
+        <Section
+          title="Modules & activités"
+          sectionId="modules"
+          keywords="module média minuteur notifications osd étagère double activité confidentialité"
+          search={search}
+          onReset={onResetSection}
+        >
+          <Toggle label="Deux activités simultanées" hint="Bulle minuteur à droite pendant la musique." checked={config.enableDualActivity} onChange={(v) => onChange({ enableDualActivity: v })} />
+          <Toggle label="Lecteur média MPRIS" checked={config.modules.media} onChange={(v) => onChange({ modules: { ...config.modules, media: v } })} />
+          <Toggle label="Minuteur & Chronomètre" checked={config.modules.timer} onChange={(v) => onChange({ modules: { ...config.modules, timer: v } })} />
+          <Toggle label="Notifications empilées" checked={config.modules.notifications} onChange={(v) => onChange({ modules: { ...config.modules, notifications: v } })} />
+          <Toggle label="Volume & luminosité (OSD)" checked={config.modules.osd} onChange={(v) => onChange({ modules: { ...config.modules, osd: v } })} />
+          <Toggle label="Étagère de fichiers" checked={config.modules.shelf} onChange={(v) => onChange({ modules: { ...config.modules, shelf: v } })} />
+        </Section>
+
+        {/* Sauvegarder un profil personnalisé */}
+        <div className="space-y-2 border-t border-white/[0.07] pt-4">
+          <div className="flex gap-2">
+            <input
+              type="text"
+              value={newProfileName}
+              onChange={(e) => setNewProfileName(e.target.value)}
+              placeholder="Nom du profil perso…"
+              maxLength={24}
+              className="flex-1 rounded-lg border border-white/[0.1] bg-black/40 px-2.5 py-1.5 text-xs text-white placeholder:text-white/35 focus:border-[#0A84FF] focus:outline-none"
+            />
+            <button
+              type="button"
+              onClick={() => {
+                const name = newProfileName.trim();
+                if (!name) return;
+                onSaveCustomProfile(name);
+                setNewProfileName('');
+              }}
+              className="inline-flex items-center gap-1 rounded-lg bg-white/10 px-3 py-1.5 text-xs font-medium text-white hover:bg-white/16"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              <span>Enregistrer</span>
+            </button>
+          </div>
+          <button
+            type="button"
+            onClick={onResetAll}
+            className="text-xs text-white/40 underline-offset-4 hover:text-white/80 hover:underline"
+          >
+            Tout réinitialiser par défaut
+          </button>
+        </div>
+      </div>
+    </aside>
   );
 }
+
+export { getSectionResetPatch };

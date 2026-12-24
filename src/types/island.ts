@@ -10,11 +10,13 @@ export type IslandState =
   | 'timer'
   | 'notification'
   | 'osd'
-  | 'shelf';
+  | 'shelf'
+  | 'hub'
+  | 'lock';
 
 export type GnomeVersion = '45' | '46' | '47' | '48' | '49' | '50';
 
-export type ExtensionPresetId = 'macbook-pro' | 'minimal' | 'studio';
+export type ExtensionPresetId = 'apple' | 'minimal' | 'developer' | 'focus' | 'custom';
 
 export type FontFamilyId = 'sf-pro' | 'inter' | 'sf-rounded' | 'adwaita';
 
@@ -22,13 +24,60 @@ export type FontWeightId = 'regular' | 'medium' | 'semibold';
 
 export type LetterSpacingId = 'tight' | 'normal' | 'relaxed';
 
-export type IdleContentMode = 'ambient' | 'wave' | 'dot' | 'clock' | 'minimal';
+export type IconSetId = 'sf' | 'adwaita' | 'minimal';
+
+export type WaveSpeedId = 'calm' | 'normal' | 'lively';
+
+export type LeftClickActionId = 'expand' | 'play-pause' | 'timer' | 'hub';
+
+export type RightClickActionId = 'hub' | 'shelf' | 'timer' | 'audio';
+
+export type ScrollActionId = 'volume' | 'brightness' | 'track' | 'none';
+
+export type AlertPriorityId = 'all' | 'important' | 'minimal';
+
+export type KaomojiId = 'smile' | 'bear' | 'calm' | 'wink' | 'music' | 'sleep';
+
+export type IdleContentMode =
+  | 'ambient'
+  | 'pulse'
+  | 'aurora'
+  | 'stereo'
+  | 'wave'
+  | 'dot'
+  | 'cat'
+  | 'eyes'
+  | 'mochi'
+  | 'kaomoji'
+  | 'orbit'
+  | 'clock'
+  | 'date'
+  | 'battery'
+  | 'weather'
+  | 'countdown'
+  | 'custom-text'
+  | 'cpu'
+  | 'memory'
+  | 'sites'
+  | 'minimal';
 
 export type ClockFormat = '24h' | '12h';
 
 export type MediaIndicatorMode = 'equalizer' | 'art-only' | 'minimal';
 
 export type DefaultTabId = 'media' | 'timer';
+
+export type ConfigSectionId =
+  | 'geometry'
+  | 'appearance'
+  | 'waves'
+  | 'idle'
+  | 'typography'
+  | 'animations'
+  | 'behavior'
+  | 'alerts'
+  | 'rules'
+  | 'modules';
 
 export interface IslandModules {
   media: boolean;
@@ -38,38 +87,77 @@ export interface IslandModules {
   shelf: boolean;
 }
 
+export interface CustomProfile {
+  id: string;
+  name: string;
+  config: Partial<IslandConfig>;
+}
+
 export interface IslandConfig {
-  // Apparence & géométrie
+  // Profil actif
+  activeProfile: ExtensionPresetId;
+
+  // Taille & géométrie
   mode: IslandMode;
+  nativeMode: boolean;
+  barColor: string;
   compactWidth: number;
   compactHeight: number;
   expandedWidth: number;
   cornerRadius: number;
+  cardRadius: number;
   earSize: number;
   topOffset: number;
+  topDistance: number;
   horizontalOffset: number;
+  monitorIndex: number;
+
+  // Apparence
   surfaceOpacity: number;
   surfaceColor: string;
   specularBorder: boolean;
+  borderOpacity: number;
   accentColor: string;
+  waveColor: string;
+  iconSet: IconSetId;
 
-  // Typographie Apple
+  // Ondes musicales
+  animateEqualizer: boolean;
+  waveCount: number;
+  waveThickness: number;
+  waveHeight: number;
+  waveSpacing: number;
+  waveSpeed: WaveSpeedId;
+
+  // Typographie
   fontFamily: FontFamilyId;
   fontScale: number;
   fontWeight: FontWeightId;
   letterSpacing: LetterSpacingId;
   tabularNums: boolean;
 
-  // Animation
+  // Animations
   animationPreset: AnimationPreset;
   animationDurationMs: number;
-  animateEqualizer: boolean;
+  bounceStrength: number;
+  reduceMotion: boolean;
 
-  // Comportement & affichage
+  // Comportement & gestes
   expandOnHover: boolean;
   hoverDelayMs: number;
   autoCollapseSec: number;
+  leftClickAction: LeftClickActionId;
+  rightClickAction: RightClickActionId;
+  swipeTracks: boolean;
+  scrollAction: ScrollActionId;
   idleContent: IdleContentMode;
+  kaomojiChoice: KaomojiId;
+  customIdleText: string;
+  countdownLabel: string;
+  countdownTargetIso: string;
+  weatherCity: string;
+  enableWeather: boolean;
+  enableSystemIdle: boolean;
   clockFormat: ClockFormat;
   showSeconds: boolean;
   compactShowTitle: boolean;
@@ -77,11 +165,51 @@ export interface IslandConfig {
   defaultTab: DefaultTabId;
   hideClockOnBar: boolean;
   hideOnFullscreen: boolean;
+  hideSharing: boolean;
+  lockScreenPill: boolean;
 
-  // Fonctions avancées v12
+  // Fonctions avancées & activités
   adaptiveAlbumColor: boolean;
   privacyIndicators: boolean;
   liveActivities: boolean;
+  enableDualActivity: boolean;
+
+  // Alertes & heures silencieuses
+  alertDurationSec: number;
+  alertPriority: AlertPriorityId;
+  quietHoursEnabled: boolean;
+  quietHoursStart: string;
+  quietHoursEnd: string;
+  enableNetworkAlert: boolean;
+  enableVpnAlert: boolean;
+  enableBtAlert: boolean;
+  enableCapsLockAlert: boolean;
+  enableUpdatesAlert: boolean;
+  enableTempAlert: boolean;
+  enableMemAlert: boolean;
+  enableDownloadAlert: boolean;
+  enableCommandAlert: boolean;
+  commandMinSeconds: number;
+  enableDndAlert: boolean;
+  enableScreenshotAction: boolean;
+  enableUsbAlert: boolean;
+  actionDurationSec: number;
+  enableCalendarAlert: boolean;
+  calendarLeadMinutes: number;
+  enableColorPickerToast: boolean;
+
+  // Surveillance (désactivée par défaut)
+  monitoredSites: string;
+  healthIntervalMinutes: number;
+  diskThreshold: number;
+
+  // Règles automatiques
+  autoRuleNight: boolean;
+  autoRuleNightProfile: ExtensionPresetId;
+  autoRuleBattery: boolean;
+  autoRuleBatteryPct: number;
+  autoRuleBatteryProfile: ExtensionPresetId;
+  autoRuleFullscreenHide: boolean;
 
   // Minuteur
   defaultTimerMin: number;
@@ -102,7 +230,7 @@ export interface ShelfFile {
 export interface GeneratedFile {
   path: string;
   filename: string;
-  language: 'javascript' | 'css' | 'json' | 'xml' | 'bash';
+  language: 'javascript' | 'css' | 'json' | 'xml' | 'bash' | 'svg';
   description: string;
   content: string;
 }
@@ -114,4 +242,12 @@ export interface DemoTrack {
   album: string;
   durationSec: number;
   source: string;
+}
+
+export interface SimulatedAlert {
+  id: string;
+  kind: 'command' | 'usb' | 'dnd' | 'bluetooth' | 'vpn' | 'capslock' | 'copy' | 'network' | 'screenshot';
+  title: string;
+  subtitle: string;
+  time: string;
 }

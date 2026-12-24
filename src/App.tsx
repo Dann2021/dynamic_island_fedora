@@ -1,201 +1,455 @@
-import { Check, Download } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Check, Info } from 'lucide-react';
 import { CodeInspector } from './components/CodeInspector';
 import { Configurator } from './components/Configurator';
 import { DesktopPreview } from './components/DesktopPreview';
-import { Header } from './components/Header';
+import { Header, type StudioView } from './components/Header';
 import { InstallGuide } from './components/InstallGuide';
-import type { ExtensionPresetId, IslandConfig, IslandModules, WallpaperId } from './types/island';
-import { DEFAULT_CONFIG, PRESET_CONFIGS, sanitizeConfig } from './utils/configValidation';
-import { EXTENSION_UUID } from './utils/extensionGenerator';
+import type {
+  ConfigSectionId,
+  CustomProfile,
+  DemoTrack,
+  IslandConfig,
+  IslandState,
+  ShelfFile,
+  SimulatedAlert,
+} from './types/island';
+import {
+  DEFAULT_CONFIG,
+  decodeConfigShareHash,
+  encodeConfigShareHash,
+  getSectionResetPatch,
+  loadCustomProfiles,
+  sanitizeConfig,
+  saveCustomProfiles,
+} from './utils/configValidation';
 import { downloadExtensionZip } from './utils/zipDownload';
 
-const STORAGE_KEY = 'ilot-fedora-gnome-config-v7';
+const CONFIG_STORAGE_KEY = 'ilot-studio-config-v14';
+
+const DEMO_TRACKS: DemoTrack[] = [
+  {
+    id: 'midnight',
+    title: 'Nuit sur Fedora',
+    artist: 'Studio Nord',
+    album: 'Aurore Boréale',
+    durationSec: 224,
+    source: 'Spotify',
+  },
+  {
+    id: 'glass',
+    title: 'Verre & Titane',
+    artist: 'Camille Laurent',
+    album: 'Minimal Sessions',
+    durationSec: 198,
+    source: 'Firefox',
+  },
+  {
+    id: 'drift',
+    title: 'Ligne d’horizon',
+    artist: 'Solstice',
+    album: 'Calme du soir',
+    durationSec: 251,
+    source: 'VLC',
+  },
+];
+
+const INITIAL_SHELF: ShelfFile[] = [
+  { id: '1', name: 'capture-fedora-50.png', sizeLabel: '1,4 Mo', kind: 'image' },
+  { id: '2', name: 'notes-projet.md', sizeLabel: '18 Ko', kind: 'doc' },
+  { id: '3', name: 'ilot-config.json', sizeLabel: '4 Ko', kind: 'code' },
+];
+
+const INITIAL_ALERTS: SimulatedAlert[] = [
+  {
+    id: 'a1',
+    kind: 'command',
+    title: 'npm run build : terminé',
+    subtitle: '12 s',
+    time: '14:22',
+  },
+  {
+    id: 'a2',
+    kind: 'bluetooth',
+    title: 'AirPods Pro',
+    subtitle: 'Connectés · 92 %',
+    time: '14:08',
+  },
+];
 
 function loadInitialConfig(): IslandConfig {
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return DEFAULT_CONFIG;
-    return sanitizeConfig(JSON.parse(raw) as Partial<IslandConfig>);
+    const hash = window.location.hash;
+    if (hash.startsWith('#cfg=')) {
+      const decoded = decodeConfigShareHash(hash.slice(5));
+      if (decoded) return decoded;
+    }
+    const stored = window.localStorage.getItem(CONFIG_STORAGE_KEY);
+    if (stored) return sanitizeConfig(JSON.parse(stored));
   } catch {
-    return DEFAULT_CONFIG;
+    /* ignore */
   }
+  return DEFAULT_CONFIG;
 }
 
-export default function App() {
+export function App() {
+  const [view, setView] = useState<StudioView>('studio');
   const [config, setConfig] = useState<IslandConfig>(loadInitialConfig);
+  const [history, setHistory] = useState<{ past: IslandConfig[]; future: IslandConfig[] }>({
+    past: [],
+    future: [],
+  });
+  const [customProfiles, setCustomProfiles] = useState<CustomProfile[]>(loadCustomProfiles);
+  const [focusMode, setFocusMode] = useState(false);
+
+  const [activeState, setActiveState] = useState<IslandState>('idle');
+  const [expanded, setExpanded] = useState(false);
+
+  const [trackIndex, setTrackIndex] = useState(0);
+  const [isPlaying, setIsPlaying] = useState(true);
+  const [trackPosSec, setTrackPosSec] = useState(86);
+
+  const [timerDurationSec, setTimerDurationSec] = useState(DEFAULT_CONFIG.defaultTimerMin * 60);
+  const [timerRemainingSec, setTimerRemainingSec] = useState(DEFAULT_CONFIG.defaultTimerMin * 60);
+  const [timerRunning, setTimerRunning] = useState(false);
+
+  const [stopwatchSec, setStopwatchSec] = useState(0);
+  const [stopwatchRunning, setStopwatchRunning] = useState(false);
+
+  const [osdKind] = useState<'volume' | 'brightness'>('volume');
+  const [osdLevel, setOsdLevel] = useState(68);
+
+  const [shelfFiles, setShelfFiles] = useState<ShelfFile[]>(INITIAL_SHELF);
+  const [alertHistory, setAlertHistory] = useState<SimulatedAlert[]>(INITIAL_ALERTS);
+  const [activeAlert, setActiveAlert] = useState<SimulatedAlert | null>(null);
+  const [toast, setToast] = useState<{ message: string; ok?: boolean } | null>(null);
   const [isDownloading, setIsDownloading] = useState(false);
-  const [downloadNotice, setDownloadNotice] = useState<string | null>(null);
+
+  const alertTimerRef = useRef<number | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+  const currentTrack = DEMO_TRACKS[trackIndex];
+
+  const notify = useCallback((message: string, ok = true) => {
+    setToast({ message, ok });
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => setToast(null), 2400);
+  }, []);
 
   useEffect(() => {
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(config));
+      window.localStorage.setItem(CONFIG_STORAGE_KEY, JSON.stringify(config));
     } catch {
-      // Storage unavailable
+      /* ignore */
     }
   }, [config]);
 
-  const handlePatchConfig = (patch: Partial<IslandConfig>) => {
-    setConfig((prev) => sanitizeConfig({ ...prev, ...patch }));
-  };
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      if (isPlaying) {
+        setTrackPosSec((p) => (p + 1 >= currentTrack.durationSec ? 0 : p + 1));
+      }
+      if (timerRunning) {
+        setTimerRemainingSec((t) => {
+          if (t <= 1) {
+            setTimerRunning(false);
+            notify('Minuteur terminé !');
+            return 0;
+          }
+          return t - 1;
+        });
+      }
+      if (stopwatchRunning) {
+        setStopwatchSec((s) => s + 1);
+      }
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [currentTrack.durationSec, isPlaying, notify, stopwatchRunning, timerRunning]);
 
-  const handleToggleModule = (key: keyof IslandModules) => {
-    setConfig((prev) =>
-      sanitizeConfig({
+  useEffect(() => {
+    return () => {
+      if (alertTimerRef.current) window.clearTimeout(alertTimerRef.current);
+      if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    };
+  }, []);
+
+  const updateConfig = useCallback((patch: Partial<IslandConfig>) => {
+    setConfig((prev) => {
+      const next = sanitizeConfig({
         ...prev,
-        modules: {
-          ...prev.modules,
-          [key]: !prev.modules[key],
-        },
-      })
-    );
+        ...patch,
+        activeProfile: patch.activeProfile ?? 'custom',
+      });
+      setHistory((h) => ({
+        past: [...h.past.slice(-24), prev],
+        future: [],
+      }));
+      return next;
+    });
+  }, []);
+
+  const handleUndo = () => {
+    setHistory((h) => {
+      if (h.past.length === 0) return h;
+      const previous = h.past[h.past.length - 1];
+      setConfig(previous);
+      return { past: h.past.slice(0, -1), future: [config, ...h.future.slice(0, 24)] };
+    });
   };
 
-  const handleApplyPreset = (presetId: ExtensionPresetId) => {
-    const preset = PRESET_CONFIGS[presetId];
-    setConfig((prev) =>
-      sanitizeConfig({
-        ...prev,
-        ...preset.patch,
-        modules: preset.patch.modules ?? prev.modules,
-      })
-    );
+  const handleRedo = () => {
+    setHistory((h) => {
+      if (h.future.length === 0) return h;
+      const next = h.future[0];
+      setConfig(next);
+      return { past: [...h.past.slice(-24), config], future: h.future.slice(1) };
+    });
   };
 
-  const handleChangeWallpaper = (wallpaper: WallpaperId) => {
-    setConfig((prev) => ({ ...prev, wallpaper }));
+  const handleResetSection = (section: ConfigSectionId) => {
+    updateConfig(getSectionResetPatch(section));
+    notify('Section réinitialisée.');
   };
 
-  const handleReset = () => {
+  const handleResetAll = () => {
+    setHistory((h) => ({ past: [...h.past.slice(-24), config], future: [] }));
     setConfig(DEFAULT_CONFIG);
+    notify('Configuration remise par défaut.');
   };
 
-  const handleDownload = async () => {
+  const handleSaveCustomProfile = (name: string) => {
+    const profile: CustomProfile = {
+      id: `p-${Date.now()}`,
+      name,
+      config: { ...config, activeProfile: 'custom' },
+    };
+    const next = [...customProfiles, profile].slice(-12);
+    setCustomProfiles(next);
+    saveCustomProfiles(next);
+    notify(`Profil « ${name} » enregistré.`);
+  };
+
+  const handleApplyCustomProfile = (profile: CustomProfile) => {
+    updateConfig(profile.config);
+    notify(`Profil « ${profile.name} » appliqué.`);
+  };
+
+  const handleDeleteCustomProfile = (id: string) => {
+    const next = customProfiles.filter((p) => p.id !== id);
+    setCustomProfiles(next);
+    saveCustomProfiles(next);
+  };
+
+  const handleExportJson = () => {
+    const blob = new Blob([JSON.stringify(config, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'ilot-v14-config.json';
+    a.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    notify('Configuration JSON exportée.');
+  };
+
+  const handleImportJson = (text: string) => {
+    try {
+      const parsed = JSON.parse(text) as Partial<IslandConfig>;
+      if (!parsed || typeof parsed !== 'object') throw new Error('invalid');
+      updateConfig(parsed);
+      notify('Configuration JSON importée.');
+    } catch {
+      notify('Fichier JSON invalide.', false);
+    }
+  };
+
+  const handleCopyShareLink = async () => {
+    const encoded = encodeConfigShareHash(config);
+    const url = `${window.location.origin}${window.location.pathname}#cfg=${encoded}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      notify('Lien de partage copié.');
+    } catch {
+      notify('Impossible de copier le lien.', false);
+    }
+  };
+
+  const handleDownloadZip = async () => {
     setIsDownloading(true);
-    setDownloadNotice(null);
     try {
       const filename = await downloadExtensionZip(config);
-      setDownloadNotice(`Archive ${filename} prête dans vos téléchargements.`);
-      window.setTimeout(() => setDownloadNotice(null), 5000);
+      notify(`Archive ${filename} prête.`);
     } catch {
-      setDownloadNotice('Impossible de créer l’archive ZIP sur ce navigateur.');
+      notify('Échec de génération de l’archive.', false);
     } finally {
       setIsDownloading(false);
     }
   };
 
+  const triggerAlert = useCallback(
+    (payload: Omit<SimulatedAlert, 'id' | 'time'>) => {
+      const now = new Date();
+      const time = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+      const alert: SimulatedAlert = { ...payload, id: `al-${Date.now()}`, time };
+      setAlertHistory((prev) => [alert, ...prev].slice(0, 10));
+      setActiveAlert(alert);
+      setActiveState('notification');
+      setExpanded(false);
+      if (alertTimerRef.current) window.clearTimeout(alertTimerRef.current);
+      alertTimerRef.current = window.setTimeout(() => {
+        setActiveAlert(null);
+      }, config.alertDurationSec * 1000);
+    },
+    [config.alertDurationSec]
+  );
+
+  const handleCopyColor = useCallback(
+    async (hex: string) => {
+      try {
+        await navigator.clipboard?.writeText(hex);
+      } catch {
+        /* ignore */
+      }
+      if (config.enableColorPickerToast) {
+        triggerAlert({ kind: 'copy', title: 'Copié', subtitle: hex });
+      }
+    },
+    [config.enableColorPickerToast, triggerAlert]
+  );
+
   return (
-    <div className="min-h-screen bg-[#070708] text-[#F5F5F7]">
-      <Header onDownload={handleDownload} isDownloading={isDownloading} />
+    <div className="min-h-screen bg-[#08090C] text-[#F5F6F8]">
+      <Header
+        activeView={view}
+        onSelectView={setView}
+        onDownloadZip={handleDownloadZip}
+        isDownloading={isDownloading}
+      />
 
-      <main>
-        {/* Hero & Live Interactive MacBook Pro / Fedora Preview */}
-        <section id="apercu" className="pt-10 pb-20 sm:pt-12 sm:pb-24">
-          <div className="mx-auto max-w-[1200px] px-5 sm:px-8">
-            <div className="mx-auto max-w-2xl text-center mb-9 sm:mb-10">
-              <p className="text-xs font-medium text-[#98989D] mb-3">
-                Extension GNOME Shell {config.gnomeVersion} · Fedora Workstation · Wayland
-              </p>
-              <h1 className="font-display text-[clamp(2.25rem,4.2vw,3.5rem)] font-semibold tracking-tight leading-[1.08] text-[#F5F5F7] [text-wrap:balance]">
-                L’élégance du MacBook Pro, sur votre bureau Fedora.
+      {view === 'studio' && (
+        <main className="mx-auto max-w-[1440px] px-5 py-6 sm:px-6">
+          <div className="mb-5 flex flex-wrap items-baseline justify-between gap-2">
+            <div>
+              <h1 className="font-[var(--font-display)] text-xl font-semibold tracking-tight text-white sm:text-2xl">
+                Studio en direct
               </h1>
-              <p className="mt-4 text-base text-[#98989D] leading-relaxed [text-wrap:balance]">
-                Testez les animations fluides ci-dessous, ajustez la forme et les modules, puis téléchargez votre extension GNOME prête à installer.
+              <p className="mt-0.5 text-sm text-white/50">
+                Ajustez chaque détail à droite — l’îlot réagit instantanément sur le bureau Fedora.
               </p>
+            </div>
+            <p className="text-xs text-white/40">
+              Clic gauche : ouvrir · Clic droit : hub · Musique toujours épurée
+            </p>
+          </div>
 
-              <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
-                <button
-                  type="button"
-                  onClick={handleDownload}
-                  disabled={isDownloading}
-                  className="inline-flex items-center gap-2 rounded-full bg-[#0A84FF] px-6 py-3 text-sm font-semibold text-white transition-all duration-150 hover:bg-[#1E8FFF] active:scale-[0.98] disabled:opacity-60 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
-                >
-                  <Download className="h-4 w-4" aria-hidden="true" />
-                  <span>{isDownloading ? 'Préparation…' : 'Télécharger pour Fedora'}</span>
-                </button>
-                <a
-                  href="#personnaliser"
-                  className="inline-flex items-center rounded-full px-6 py-3 text-sm font-medium text-[#D1D1D6] ring-1 ring-white/[0.14] hover:bg-white/[0.06] hover:text-white transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0A84FF]"
-                >
-                  Personnaliser
-                </a>
-              </div>
-
-              {downloadNotice && (
-                <p
-                  role="status"
-                  className="mt-4 inline-flex items-center gap-2 text-xs font-medium text-[#30D158]"
-                >
-                  <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>{downloadNotice}</span>
-                </p>
-              )}
+          <div
+            className={
+              focusMode
+                ? 'flex flex-col gap-6'
+                : 'grid items-start gap-6 lg:grid-cols-[minmax(0,1.22fr)_minmax(360px,430px)]'
+            }
+          >
+            <div className={focusMode ? '' : 'lg:sticky lg:top-20'}>
+              <DesktopPreview
+                config={config}
+                activeState={activeState}
+                expanded={expanded}
+                onExpandedChange={setExpanded}
+                onStateChange={setActiveState}
+                onWallpaperChange={(wp) => updateConfig({ wallpaper: wp })}
+                track={currentTrack}
+                isPlaying={isPlaying}
+                onTogglePlay={() => setIsPlaying((p) => !p)}
+                onPrevTrack={() => {
+                  setTrackIndex((i) => (i - 1 + DEMO_TRACKS.length) % DEMO_TRACKS.length);
+                  setTrackPosSec(0);
+                }}
+                onNextTrack={() => {
+                  setTrackIndex((i) => (i + 1) % DEMO_TRACKS.length);
+                  setTrackPosSec(0);
+                }}
+                trackPosSec={trackPosSec}
+                onSeekTrack={setTrackPosSec}
+                timerRemainingSec={timerRemainingSec}
+                timerDurationSec={timerDurationSec}
+                timerRunning={timerRunning}
+                onToggleTimer={() => {
+                  if (timerRemainingSec === 0) setTimerRemainingSec(timerDurationSec);
+                  setTimerRunning((r) => !r);
+                }}
+                onResetTimer={() => {
+                  setTimerRunning(false);
+                  setTimerRemainingSec(timerDurationSec);
+                }}
+                onSelectTimerMin={(min) => {
+                  setTimerDurationSec(min * 60);
+                  setTimerRemainingSec(min * 60);
+                  setTimerRunning(true);
+                }}
+                stopwatchSec={stopwatchSec}
+                stopwatchRunning={stopwatchRunning}
+                onToggleStopwatch={() => setStopwatchRunning((r) => !r)}
+                onResetStopwatch={() => {
+                  setStopwatchRunning(false);
+                  setStopwatchSec(0);
+                }}
+                osdKind={osdKind}
+                osdLevel={osdLevel}
+                onOsdLevelChange={setOsdLevel}
+                shelfFiles={shelfFiles}
+                onRemoveShelfFile={(id) => setShelfFiles((list) => list.filter((f) => f.id !== id))}
+                onClearShelf={() => setShelfFiles([])}
+                alertHistory={alertHistory}
+                activeAlert={activeAlert}
+                onTriggerAlert={triggerAlert}
+                onCopyColor={handleCopyColor}
+                focusMode={focusMode}
+                onToggleFocusMode={() => setFocusMode((f) => !f)}
+              />
             </div>
 
-            <DesktopPreview config={config} onChangeWallpaper={handleChangeWallpaper} />
-
-            {/* Clean inline metadata row (no pills, no nested cards) */}
-            <div className="mt-10 grid grid-cols-1 gap-6 border-t border-white/[0.07] pt-8 sm:grid-cols-3">
-              <div>
-                <p className="font-display text-sm font-semibold text-[#F5F5F7]">
-                  Animations sur ressort
-                </p>
-                <p className="mt-1 text-sm text-[#98989D] leading-relaxed">
-                  Courbes Clutter natives calibrées pour des ouvertures et fermetures fluides à 60 ou 120 Hz.
-                </p>
-              </div>
-              <div>
-                <p className="font-display text-sm font-semibold text-[#F5F5F7]">
-                  Intégration MPRIS &amp; D-Bus
-                </p>
-                <p className="mt-1 text-sm text-[#98989D] leading-relaxed">
-                  Pilote automatiquement Spotify, Firefox, VLC ou Rhythmbox sans configuration supplémentaire.
-                </p>
-              </div>
-              <div>
-                <p className="font-display text-sm font-semibold text-[#F5F5F7]">
-                  Préférences Libadwaita
-                </p>
-                <p className="mt-1 text-sm text-[#98989D] leading-relaxed">
-                  Modifiez les dimensions et les modules à tout moment depuis l’application Extensions de Fedora.
-                </p>
-              </div>
-            </div>
+            <Configurator
+              config={config}
+              onChange={updateConfig}
+              onResetSection={handleResetSection}
+              onResetAll={handleResetAll}
+              canUndo={history.past.length > 0}
+              canRedo={history.future.length > 0}
+              onUndo={handleUndo}
+              onRedo={handleRedo}
+              customProfiles={customProfiles}
+              onSaveCustomProfile={handleSaveCustomProfile}
+              onApplyCustomProfile={handleApplyCustomProfile}
+              onDeleteCustomProfile={handleDeleteCustomProfile}
+              onExportJson={handleExportJson}
+              onImportJson={handleImportJson}
+              onCopyShareLink={handleCopyShareLink}
+              onPreviewState={(st, exp) => {
+                setActiveState(st);
+                if (typeof exp === 'boolean') setExpanded(exp);
+              }}
+            />
           </div>
-        </section>
+        </main>
+      )}
 
-        <Configurator
-          config={config}
-          onChange={handlePatchConfig}
-          onToggleModule={handleToggleModule}
-          onApplyPreset={handleApplyPreset}
-          onReset={handleReset}
-        />
+      {view === 'files' && <CodeInspector config={config} />}
+      {view === 'guide' && <InstallGuide onDownloadZip={handleDownloadZip} />}
 
-        <CodeInspector
-          config={config}
-          onDownload={handleDownload}
-          isDownloading={isDownloading}
-        />
-
-        <InstallGuide onDownload={handleDownload} isDownloading={isDownloading} />
-      </main>
-
-      <footer className="border-t border-white/[0.07] py-10">
-        <div className="mx-auto flex max-w-[1200px] flex-col items-start justify-between gap-4 px-5 sm:flex-row sm:items-center sm:px-8 text-xs text-[#8E8E93]">
-          <div className="flex items-center gap-3">
-            <span className="font-display text-sm font-semibold text-[#F5F5F7]">Îlot</span>
-            <span aria-hidden="true">·</span>
-            <span className="font-mono">{EXTENSION_UUID}</span>
-          </div>
-          <div className="flex items-center gap-5">
-            <a href="#apercu" className="hover:text-[#F5F5F7] transition-colors">Aperçu</a>
-            <a href="#personnaliser" className="hover:text-[#F5F5F7] transition-colors">Personnaliser</a>
-            <a href="#fichiers" className="hover:text-[#F5F5F7] transition-colors">Fichiers</a>
-            <a href="#installation" className="hover:text-[#F5F5F7] transition-colors">Installation</a>
-          </div>
+      {toast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-5 left-1/2 z-50 flex -translate-x-1/2 items-center gap-2 rounded-full border border-white/15 bg-[#151820]/95 px-4 py-2 text-xs font-medium text-white shadow-xl backdrop-blur-md"
+        >
+          {toast.ok !== false ? (
+            <Check className="h-3.5 w-3.5 text-emerald-400" />
+          ) : (
+            <Info className="h-3.5 w-3.5 text-amber-400" />
+          )}
+          <span>{toast.message}</span>
         </div>
-      </footer>
+      )}
     </div>
   );
 }
+
+export default App;

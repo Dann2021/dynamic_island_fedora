@@ -1,362 +1,177 @@
+import React, { useEffect, useState } from 'react';
 import {
   BatteryCharging,
-  Bell,
-  Clock,
-  FolderOpen,
+  Bluetooth,
+  Copy,
   Maximize2,
   Minimize2,
-  Music2,
-  SlidersHorizontal,
   Terminal,
+  Usb,
   Volume2,
   Wifi,
 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
-import type { DemoTrack, IslandConfig, IslandState, ShelfFile, WallpaperId } from '../types/island';
-import { formatClock } from '../utils/configValidation';
+import wallpaperAurora from '../assets/images/wallpaper_aurora_dark_1798019620330.jpg';
+import wallpaperFedora from '../assets/images/wallpaper_fedora_alpine_1798019620323.jpg';
+import wallpaperTitanium from '../assets/images/wallpaper_titanium_wave_1798019619206.jpg';
+import type {
+  DemoTrack,
+  IslandConfig,
+  IslandState,
+  ShelfFile,
+  SimulatedAlert,
+  WallpaperId,
+} from '../types/island';
+import { formatClock, isQuietHoursActive } from '../utils/configValidation';
 import { DynamicIsland } from './DynamicIsland';
 
-const WALLPAPERS: Record<WallpaperId, { src: string; label: string }> = {
-  aurora: {
-    src: '/src/assets/images/wallpaper_aurora_dark_1798019620330.jpg',
-    label: 'Soie obsidienne',
-  },
-  fedora: {
-    src: '/src/assets/images/wallpaper_fedora_alpine_1798019620323.jpg',
-    label: 'Alpes Fedora',
-  },
-  titanium: {
-    src: '/src/assets/images/wallpaper_titanium_wave_1798019619206.jpg',
-    label: 'Titane noir',
-  },
+const WALLPAPERS: Record<WallpaperId, { label: string; src: string }> = {
+  aurora: { label: 'Aurore', src: wallpaperAurora },
+  fedora: { label: 'Fedora', src: wallpaperFedora },
+  titanium: { label: 'Titane', src: wallpaperTitanium },
 };
 
 const STATE_TABS: Array<{ id: IslandState; label: string }> = [
   { id: 'idle', label: 'Repos' },
   { id: 'media', label: 'Musique' },
   { id: 'timer', label: 'Minuteur' },
-  { id: 'notification', label: 'Notification' },
-  { id: 'osd', label: 'Audio & écran' },
+  { id: 'notification', label: 'Alertes' },
+  { id: 'osd', label: 'OSD' },
   { id: 'shelf', label: 'Étagère' },
-];
-
-const DEMO_TRACKS: DemoTrack[] = [
-  {
-    id: 't1',
-    title: 'Lumière d’hiver',
-    artist: 'Hélène Marchand',
-    album: 'Prisme nocturne',
-    durationSec: 238,
-    source: 'Spotify · MPRIS',
-  },
-  {
-    id: 't2',
-    title: 'Horizon alpin',
-    artist: 'Atelier Nord',
-    album: 'Altitude',
-    durationSec: 204,
-    source: 'Firefox · MPRIS',
-  },
-  {
-    id: 't3',
-    title: 'Verre dépoli',
-    artist: 'Claire Moreau',
-    album: 'Silence',
-    durationSec: 265,
-    source: 'Rhythmbox · MPRIS',
-  },
+  { id: 'hub', label: 'Clic droit' },
+  { id: 'lock', label: 'Verrouillé' },
 ];
 
 interface DesktopPreviewProps {
   config: IslandConfig;
-  onChangeWallpaper: (wallpaper: WallpaperId) => void;
+  activeState: IslandState;
+  expanded: boolean;
+  onExpandedChange: (next: boolean) => void;
+  onStateChange: (next: IslandState) => void;
+  onWallpaperChange: (wp: WallpaperId) => void;
+  track: DemoTrack;
+  isPlaying: boolean;
+  onTogglePlay: () => void;
+  onPrevTrack: () => void;
+  onNextTrack: () => void;
+  trackPosSec: number;
+  onSeekTrack: (sec: number) => void;
+  timerRemainingSec: number;
+  timerDurationSec: number;
+  timerRunning: boolean;
+  onToggleTimer: () => void;
+  onResetTimer: () => void;
+  onSelectTimerMin: (min: number) => void;
+  stopwatchSec: number;
+  stopwatchRunning: boolean;
+  onToggleStopwatch: () => void;
+  onResetStopwatch: () => void;
+  osdKind: 'volume' | 'brightness';
+  osdLevel: number;
+  onOsdLevelChange: (val: number) => void;
+  shelfFiles: ShelfFile[];
+  onRemoveShelfFile: (id: string) => void;
+  onClearShelf: () => void;
+  alertHistory: SimulatedAlert[];
+  activeAlert: SimulatedAlert | null;
+  onTriggerAlert: (alert: Omit<SimulatedAlert, 'id' | 'time'>) => void;
+  onCopyColor: (hex: string) => void;
+  focusMode: boolean;
+  onToggleFocusMode: () => void;
 }
 
-export function DesktopPreview({ config, onChangeWallpaper }: DesktopPreviewProps) {
-  const [activeState, setActiveState] = useState<IslandState>('media');
-  const [expanded, setExpanded] = useState(true);
-  const [wallpaperFailed, setWallpaperFailed] = useState<Record<string, boolean>>({});
-
-  // Live clock
-  const [clockText, setClockText] = useState(() =>
-    formatClock(new Date(), config.clockFormat, config.showSeconds)
-  );
-  const hoverTimerRef = useRef<number | null>(null);
-  const collapseTimerRef = useRef<number | null>(null);
-
-  // Media player state
-  const [trackIdx, setTrackIdx] = useState(0);
-  const [isPlaying, setIsPlaying] = useState(true);
-  const [trackProgressSec, setTrackProgressSec] = useState(74);
-
-  // Timer state
-  const [timerDurationSec, setTimerDurationSec] = useState(config.defaultTimerMin * 60);
-  const [timerSec, setTimerSec] = useState(config.defaultTimerMin * 60);
-  const [timerRunning, setTimerRunning] = useState(false);
-
-  // OSD state
-  const [volume, setVolume] = useState(64);
-  const [brightness, setBrightness] = useState(84);
-
-  // Notification state
-  const [notificationDismissed, setNotificationDismissed] = useState(false);
-
-  // Shelf state
-  const [shelfFiles, setShelfFiles] = useState<ShelfFile[]>([
-    { id: 'init-1', name: 'capture-gnome.png', sizeLabel: '1,2 Mo', kind: 'image' },
-    { id: 'init-2', name: 'ilot-config.json', sizeLabel: '4 Ko', kind: 'code' },
-  ]);
-
-  const currentTrack = DEMO_TRACKS[trackIdx];
-
-  useEffect(() => {
-    setClockText(formatClock(new Date(), config.clockFormat, config.showSeconds));
-  }, [config.clockFormat, config.showSeconds]);
-
-  useEffect(() => {
-    if (!timerRunning) {
-      setTimerDurationSec(config.defaultTimerMin * 60);
-      setTimerSec(config.defaultTimerMin * 60);
-    }
-  }, [config.defaultTimerMin, timerRunning]);
+export function DesktopPreview({
+  config,
+  activeState,
+  expanded,
+  onExpandedChange,
+  onStateChange,
+  onWallpaperChange,
+  track,
+  isPlaying,
+  onTogglePlay,
+  onPrevTrack,
+  onNextTrack,
+  trackPosSec,
+  onSeekTrack,
+  timerRemainingSec,
+  timerDurationSec,
+  timerRunning,
+  onToggleTimer,
+  onResetTimer,
+  onSelectTimerMin,
+  stopwatchSec,
+  stopwatchRunning,
+  onToggleStopwatch,
+  onResetStopwatch,
+  osdKind,
+  osdLevel,
+  onOsdLevelChange,
+  shelfFiles,
+  onRemoveShelfFile,
+  onClearShelf,
+  alertHistory,
+  activeAlert,
+  onTriggerAlert,
+  onCopyColor,
+  focusMode,
+  onToggleFocusMode,
+}: DesktopPreviewProps) {
+  const [now, setNow] = useState(() => new Date());
+  const [pointerOffset, setPointerOffset] = useState({ x: 0, y: 0 });
 
   useEffect(() => {
-    const id = window.setInterval(() => {
-      setClockText(formatClock(new Date(), config.clockFormat, config.showSeconds));
-      if (isPlaying) {
-        setTrackProgressSec((prev) => {
-          if (prev + 1 >= currentTrack.durationSec) return 0;
-          return prev + 1;
-        });
-      }
-      if (timerRunning) {
-        setTimerSec((prev) => {
-          if (prev <= 1) {
-            setTimerRunning(false);
-            return 0;
-          }
-          return prev - 1;
-        });
-      }
-    }, 1000);
+    const id = window.setInterval(() => setNow(new Date()), 1000);
     return () => window.clearInterval(id);
-  }, [isPlaying, timerRunning, currentTrack.durationSec, config.clockFormat, config.showSeconds]);
-
-  useEffect(() => {
-    return () => {
-      if (hoverTimerRef.current) window.clearTimeout(hoverTimerRef.current);
-      if (collapseTimerRef.current) window.clearTimeout(collapseTimerRef.current);
-    };
   }, []);
 
-  const handleSelectState = (next: IslandState) => {
-    setActiveState(next);
-    setExpanded(true);
-    if (next === 'notification') {
-      setNotificationDismissed(false);
-    }
+  const quietActive = isQuietHoursActive(
+    config.quietHoursEnabled,
+    config.quietHoursStart,
+    config.quietHoursEnd,
+    now
+  );
+
+  const handlePointerMove = (e: React.MouseEvent<HTMLDivElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const nx = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+    const ny = ((e.clientY - rect.top) / rect.height) * 2 - 1;
+    setPointerOffset({ x: nx, y: ny });
   };
 
-  const handleHoverChange = (hovering: boolean) => {
-    if (hoverTimerRef.current) {
-      window.clearTimeout(hoverTimerRef.current);
-      hoverTimerRef.current = null;
-    }
-    if (collapseTimerRef.current) {
-      window.clearTimeout(collapseTimerRef.current);
-      collapseTimerRef.current = null;
-    }
-    if (hovering && config.expandOnHover) {
-      hoverTimerRef.current = window.setTimeout(() => {
-        setExpanded(true);
-      }, config.hoverDelayMs);
-    } else if (!hovering && config.autoCollapseSec > 0) {
-      collapseTimerRef.current = window.setTimeout(() => {
-        setExpanded(false);
-      }, config.autoCollapseSec * 1000);
-    }
-  };
-
-  const wallpaper = WALLPAPERS[config.wallpaper];
-  const brightnessFilter = 0.65 + (brightness / 100) * 0.4;
+  const dualActivityActive = activeState === 'media' && timerRunning && config.enableDualActivity;
 
   return (
-    <div className="w-full">
-      {/* MacBook Pro style display frame */}
-      <div className="relative mx-auto rounded-[28px] bg-[#161619] p-2.5 sm:p-3 shadow-[0_32px_90px_rgba(0,0,0,0.75)] ring-1 ring-white/[0.12]">
-        {/* Inner screen */}
-        <div
-          className="relative aspect-[16/9] min-h-[340px] sm:min-h-[420px] w-full overflow-hidden rounded-[20px] bg-[#07080D] ring-1 ring-black"
-        >
-          {/* Wallpaper */}
-          {!wallpaperFailed[config.wallpaper] ? (
-            <img
-              src={wallpaper.src}
-              alt={`Fond d'écran ${wallpaper.label}`}
-              referrerPolicy="no-referrer"
-              onError={() =>
-                setWallpaperFailed((prev) => ({ ...prev, [config.wallpaper]: true }))
-              }
-              className="absolute inset-0 h-full w-full object-cover transition-all duration-300"
-              style={{ filter: `brightness(${brightnessFilter.toFixed(2)})` }}
-            />
-          ) : (
-            <div className="absolute inset-0 bg-gradient-to-br from-[#0B1220] via-[#080A10] to-[#111520]" />
-          )}
-
-          {/* Subtle top scrim for GNOME bar readability */}
-          <div
-            className="pointer-events-none absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-black/60 via-black/25 to-transparent"
-            aria-hidden="true"
-          />
-
-          {/* GNOME Top Bar */}
-          <div className="relative z-20 flex h-8 items-center justify-between px-4 text-[11px] font-medium text-[#F5F5F7]/90">
-            {/* Left: Activities pill indicators + optional GNOME clock */}
-            <div className="flex items-center gap-3" aria-hidden="true">
-              <div className="flex items-center gap-1.5">
-                <span className="h-1.5 w-4 rounded-full bg-white/90" />
-                <span className="h-1.5 w-1.5 rounded-full bg-white/40" />
-                <span className="h-1.5 w-1.5 rounded-full bg-white/40" />
-              </div>
-              {!config.hideClockOnBar && (
-                <span className="text-[11px] font-medium text-white/80 tabular-nums">
-                  {clockText}
-                </span>
-              )}
-            </div>
-
-            {/* Right: System tray */}
-            <div className="flex items-center gap-3 text-white/85">
-              <Wifi className="h-3.5 w-3.5" aria-hidden="true" />
-              <Volume2 className="h-3.5 w-3.5 hidden sm:block" aria-hidden="true" />
-              <span className="flex items-center gap-1 text-[11px] font-medium tabular-nums">
-                <BatteryCharging className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>86%</span>
-              </span>
-            </div>
-          </div>
-
-          {/* Live Dynamic Island */}
-          <DynamicIsland
-            config={config}
-            activeState={activeState}
-            expanded={expanded}
-            onToggleExpand={() => setExpanded((prev) => !prev)}
-            onHoverChange={handleHoverChange}
-            onSelectState={handleSelectState}
-            clockText={clockText}
-            track={currentTrack}
-            isPlaying={isPlaying}
-            trackProgressSec={trackProgressSec}
-            onTogglePlay={() => setIsPlaying((p) => !p)}
-            onPrevTrack={() => {
-              setTrackIdx((i) => (i - 1 + DEMO_TRACKS.length) % DEMO_TRACKS.length);
-              setTrackProgressSec(0);
-            }}
-            onNextTrack={() => {
-              setTrackIdx((i) => (i + 1) % DEMO_TRACKS.length);
-              setTrackProgressSec(0);
-            }}
-            onSeekTrack={(sec) => setTrackProgressSec(sec)}
-            timerSec={timerSec}
-            timerDurationSec={timerDurationSec}
-            timerRunning={timerRunning}
-            onToggleTimer={() => {
-              if (timerSec === 0) setTimerSec(timerDurationSec);
-              setTimerRunning((r) => !r);
-            }}
-            onResetTimer={() => {
-              setTimerRunning(false);
-              setTimerSec(timerDurationSec);
-            }}
-            onSetTimerPreset={(sec) => {
-              setTimerDurationSec(sec);
-              setTimerSec(sec);
-              setTimerRunning(true);
-            }}
-            volume={volume}
-            brightness={brightness}
-            onVolumeChange={setVolume}
-            onBrightnessChange={setBrightness}
-            shelfFiles={shelfFiles}
-            onAddShelfFiles={(files) => setShelfFiles((prev) => [...files, ...prev].slice(0, 8))}
-            onRemoveShelfFile={(id) => setShelfFiles((prev) => prev.filter((f) => f.id !== id))}
-            onClearShelf={() => setShelfFiles([])}
-            notificationDismissed={notificationDismissed}
-            onDismissNotification={() => setNotificationDismissed(true)}
-            onRestoreNotification={() => setNotificationDismissed(false)}
-          />
-
-          {/* Subtle GNOME Dash Dock at bottom of preview */}
-          <div className="pointer-events-none absolute inset-x-0 bottom-3.5 z-20 flex justify-center px-3">
-            <div className="pointer-events-auto flex items-center gap-1.5 sm:gap-2 rounded-2xl bg-[#0C0C10]/65 px-2.5 py-2 backdrop-blur-xl ring-1 ring-white/[0.12] shadow-[0_12px_32px_rgba(0,0,0,0.45)]">
-              {[
-                { id: 'media' as IslandState, label: 'Musique', icon: Music2, color: '#0A84FF' },
-                { id: 'timer' as IslandState, label: 'Minuteur', icon: Clock, color: '#FF9F0A' },
-                { id: 'notification' as IslandState, label: 'Messages', icon: Bell, color: '#51A2DA' },
-                { id: 'osd' as IslandState, label: 'Réglages OSD', icon: SlidersHorizontal, color: '#E5E5EA' },
-                { id: 'shelf' as IslandState, label: 'Fichiers', icon: FolderOpen, color: '#64D2FF' },
-              ].map((item) => {
-                const Icon = item.icon;
-                const active = activeState === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => handleSelectState(item.id)}
-                    aria-label={item.label}
-                    className={`relative flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-xl transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0A84FF] ${
-                      active
-                        ? 'bg-white/[0.18] -translate-y-0.5'
-                        : 'bg-white/[0.06] hover:bg-white/[0.13]'
-                    }`}
-                  >
-                    <Icon className="h-4 w-4 sm:h-[18px] sm:w-[18px]" style={{ color: item.color }} aria-hidden="true" />
-                    {active && (
-                      <span
-                        className="absolute -bottom-1 h-1 w-1 rounded-full bg-white"
-                        aria-hidden="true"
-                      />
-                    )}
-                  </button>
-                );
-              })}
-
-              <span className="mx-0.5 h-6 w-px bg-white/15 hidden sm:block" aria-hidden="true" />
-              <a
-                href="#installation"
-                aria-label="Aller à l'installation Terminal"
-                className="hidden sm:flex h-10 w-10 items-center justify-center rounded-xl bg-white/[0.06] text-[#D1D1D6] hover:bg-white/[0.13] hover:text-white transition-colors"
-              >
-                <Terminal className="h-[18px] w-[18px]" aria-hidden="true" />
-              </a>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Controls toolbar below preview */}
-      <div className="mt-5 flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-        {/* Interactive state switcher */}
+    <section
+      aria-label="Aperçu en direct du bureau Fedora GNOME"
+      className="flex flex-col gap-3"
+    >
+      {/* Barre d'états interactifs au-dessus du moniteur */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div
           role="tablist"
-          aria-label="États de l'îlot dynamique"
-          className="flex flex-wrap items-center gap-1 rounded-xl bg-[#111114] p-1 ring-1 ring-white/[0.08]"
+          aria-label="État simulé de l’îlot"
+          className="flex flex-wrap items-center gap-1"
         >
           {STATE_TABS.map((tab) => {
-            const isSelected = activeState === tab.id;
+            const active = activeState === tab.id;
             return (
               <button
                 key={tab.id}
                 role="tab"
                 type="button"
-                aria-selected={isSelected}
-                onClick={() => handleSelectState(tab.id)}
-                className={`whitespace-nowrap shrink-0 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0A84FF] ${
-                  isSelected
-                    ? 'bg-[#F5F5F7] text-[#070708]'
-                    : 'text-[#A1A1A6] hover:text-[#F5F5F7]'
+                aria-selected={active}
+                onClick={() => {
+                  onStateChange(tab.id);
+                  if (tab.id === 'lock' || tab.id === 'osd' || tab.id === 'idle') {
+                    onExpandedChange(false);
+                  } else if (tab.id === 'hub' || tab.id === 'shelf' || tab.id === 'timer') {
+                    onExpandedChange(true);
+                  }
+                }}
+                className={`rounded-lg px-2.5 py-1 text-xs font-medium transition ${
+                  active
+                    ? 'bg-white text-[#08090C]'
+                    : 'bg-white/[0.06] text-white/65 hover:bg-white/[0.11] hover:text-white'
                 }`}
               >
                 {tab.label}
@@ -365,36 +180,189 @@ export function DesktopPreview({ config, onChangeWallpaper }: DesktopPreviewProp
           })}
         </div>
 
-        {/* Right secondary controls: Expand toggle + Wallpaper switcher */}
-        <div className="flex flex-wrap items-center gap-3">
+        <button
+          type="button"
+          onClick={onToggleFocusMode}
+          className="inline-flex items-center gap-1.5 rounded-lg bg-white/[0.06] px-2.5 py-1 text-xs font-medium text-white/70 hover:bg-white/[0.11] hover:text-white"
+        >
+          {focusMode ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+          <span>{focusMode ? 'Vue partagée' : 'Plein écran'}</span>
+        </button>
+      </div>
+
+      {/* Moniteur Fedora GNOME simulé */}
+      <div
+        onMouseMove={handlePointerMove}
+        onMouseLeave={() => setPointerOffset({ x: 0, y: 0 })}
+        className={`relative overflow-hidden rounded-2xl border border-white/[0.10] bg-[#0B0C10] ${
+          focusMode ? 'aspect-[16/9] min-h-[460px]' : 'aspect-[16/10] min-h-[360px]'
+        }`}
+      >
+        <img
+          src={WALLPAPERS[config.wallpaper].src}
+          alt={`Fond d'écran ${WALLPAPERS[config.wallpaper].label}`}
+          className={`absolute inset-0 h-full w-full object-cover transition duration-500 ${
+            activeState === 'lock' ? 'scale-105 brightness-50 blur-[6px]' : 'brightness-[0.92]'
+          }`}
+        />
+
+        {/* Barre supérieure GNOME */}
+        <div
+          className="relative z-10 flex h-8 items-center justify-between px-4 text-[12px] font-medium text-white/90 transition-colors duration-200"
+          style={{
+            backgroundColor: config.nativeMode ? config.barColor : 'rgba(10,12,16,0.45)',
+            backdropFilter: config.nativeMode ? undefined : 'blur(14px)',
+          }}
+        >
+          <span className="flex items-center gap-2 text-white/85">
+            <span className="h-1.5 w-3.5 rounded-full bg-white/85" />
+            <span className="h-1.5 w-1.5 rounded-full bg-white/45" />
+          </span>
+
+          {/* Horloge GNOME native (masquée si hideClockOnBar est actif) */}
+          {!config.hideClockOnBar && activeState !== 'lock' && (
+            <span className="absolute left-1/2 -translate-x-1/2 tabular-nums text-white/80">
+              {formatClock(now, config.clockFormat, false)}
+            </span>
+          )}
+
+          <div className="flex items-center gap-2.5 text-white/85">
+            <Wifi className="h-3.5 w-3.5" />
+            <Volume2 className="h-3.5 w-3.5" />
+            <span className="flex items-center gap-1 tabular-nums text-[11px]">
+              <BatteryCharging className="h-3.5 w-3.5" />
+              76%
+            </span>
+          </div>
+        </div>
+
+        {/* Îlot dynamique flottant */}
+        <div className="pointer-events-auto relative z-20 flex w-full justify-center" style={{ marginTop: config.nativeMode ? '-32px' : '-2px' }}>
+          <DynamicIsland
+            config={config}
+            activeState={activeState}
+            expanded={expanded}
+            onExpandedChange={onExpandedChange}
+            onStateChange={onStateChange}
+            track={track}
+            isPlaying={isPlaying}
+            onTogglePlay={onTogglePlay}
+            onPrevTrack={onPrevTrack}
+            onNextTrack={onNextTrack}
+            trackPosSec={trackPosSec}
+            onSeekTrack={onSeekTrack}
+            timerRemainingSec={timerRemainingSec}
+            timerDurationSec={timerDurationSec}
+            timerRunning={timerRunning}
+            onToggleTimer={onToggleTimer}
+            onResetTimer={onResetTimer}
+            onSelectTimerMin={onSelectTimerMin}
+            stopwatchSec={stopwatchSec}
+            stopwatchRunning={stopwatchRunning}
+            onToggleStopwatch={onToggleStopwatch}
+            onResetStopwatch={onResetStopwatch}
+            osdKind={osdKind}
+            osdLevel={osdLevel}
+            onOsdLevelChange={onOsdLevelChange}
+            shelfFiles={shelfFiles}
+            onRemoveShelfFile={onRemoveShelfFile}
+            onClearShelf={onClearShelf}
+            alertHistory={alertHistory}
+            activeAlert={activeAlert}
+            onCopyColor={onCopyColor}
+            dualActivityActive={dualActivityActive}
+            pointerOffset={pointerOffset}
+            now={now}
+          />
+        </div>
+
+        {/* Horloge géante typique d'un écran verrouillé GNOME */}
+        {activeState === 'lock' && (
+          <div className="pointer-events-none relative z-10 flex h-[calc(100%-64px)] flex-col items-center justify-center text-center">
+            <div className="text-[64px] font-light leading-none tracking-tight tabular-nums text-white/95">
+              {formatClock(now, config.clockFormat, false)}
+            </div>
+            <div className="mt-2 text-sm text-white/70">
+              {now.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Ligne sobre de contrôle rapide sous le moniteur (aucun badge décoratif) */}
+      <div className="flex flex-wrap items-center justify-between gap-3 px-0.5 text-xs text-white/55">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
           <button
             type="button"
-            onClick={() => setExpanded((prev) => !prev)}
-            className="inline-flex items-center gap-2 rounded-lg bg-[#111114] px-3.5 py-2 text-xs font-medium text-[#F5F5F7] ring-1 ring-white/[0.08] hover:bg-[#19191E] transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0A84FF]"
+            onClick={() => onExpandedChange(!expanded)}
+            disabled={activeState === 'lock'}
+            className="text-white/80 underline-offset-4 hover:text-white hover:underline disabled:opacity-40"
           >
-            {expanded ? (
-              <>
-                <Minimize2 className="h-3.5 w-3.5 text-[#98989D]" aria-hidden="true" />
-                <span>Réduire l’îlot</span>
-              </>
-            ) : (
-              <>
-                <Maximize2 className="h-3.5 w-3.5 text-[#98989D]" aria-hidden="true" />
-                <span>Déployer l’îlot</span>
-              </>
-            )}
+            {expanded ? 'Replier l’îlot' : 'Déplier l’îlot'}
           </button>
+          <span aria-hidden="true">·</span>
+          <button
+            type="button"
+            onClick={() =>
+              onTriggerAlert({
+                kind: 'command',
+                title: 'git push : terminé',
+                subtitle: '14 s',
+              })
+            }
+            className="inline-flex items-center gap-1 hover:text-white"
+          >
+            <Terminal className="h-3 w-3" />
+            <span>Simuler git push</span>
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              onTriggerAlert({
+                kind: 'usb',
+                title: 'Clé USB Fedora',
+                subtitle: 'Branchée',
+              })
+            }
+            className="inline-flex items-center gap-1 hover:text-white"
+          >
+            <Usb className="h-3 w-3" />
+            <span>USB</span>
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              onTriggerAlert({
+                kind: 'bluetooth',
+                title: 'AirPods Pro',
+                subtitle: 'Connectés · 92 %',
+              })
+            }
+            className="inline-flex items-center gap-1 hover:text-white"
+          >
+            <Bluetooth className="h-3 w-3" />
+            <span>BT</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onCopyColor(config.accentColor)}
+            className="inline-flex items-center gap-1 hover:text-white"
+          >
+            <Copy className="h-3 w-3" />
+            <span>Copié</span>
+          </button>
+        </div>
 
-          <div className="flex items-center gap-1 rounded-lg bg-[#111114] p-1 ring-1 ring-white/[0.08]">
+        <div className="flex items-center gap-3">
+          {quietActive && <span className="text-amber-300">Heures silencieuses</span>}
+          <div className="flex items-center gap-1.5" aria-label="Fond d’écran">
             {(Object.keys(WALLPAPERS) as WallpaperId[]).map((id) => (
               <button
                 key={id}
                 type="button"
-                onClick={() => onChangeWallpaper(id)}
-                className={`rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  config.wallpaper === id
-                    ? 'bg-white/[0.14] text-[#F5F5F7]'
-                    : 'text-[#98989D] hover:text-[#F5F5F7]'
+                onClick={() => onWallpaperChange(id)}
+                className={`text-xs transition ${
+                  config.wallpaper === id ? 'font-semibold text-white' : 'text-white/45 hover:text-white/80'
                 }`}
               >
                 {WALLPAPERS[id].label}
@@ -403,6 +371,6 @@ export function DesktopPreview({ config, onChangeWallpaper }: DesktopPreviewProp
           </div>
         </div>
       </div>
-    </div>
+    </section>
   );
 }

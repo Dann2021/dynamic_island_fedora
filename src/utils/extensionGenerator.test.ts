@@ -1,304 +1,151 @@
-import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
 import {
   DEFAULT_CONFIG,
-  clamp,
-  formatClock,
-  formatFileSize,
-  formatSeconds,
-  hexToRgbNormalized,
-  hexToRgba,
-  inferFileKind,
+  decodeConfigShareHash,
+  encodeConfigShareHash,
+  isQuietHoursActive,
   sanitizeConfig,
-  sanitizeHexColor,
 } from './configValidation';
-import {
-  EXTENSION_SCHEMA_ID,
-  EXTENSION_UUID,
-  generateAllExtensionFiles,
-  generateExtensionJs,
-  generateGSchemaXml,
-  generateInstallScript,
-  generateMetadataJson,
-  generatePrefsJs,
-  generateStylesheetCss,
-} from './extensionGenerator';
+import { applyExtensionUpgrades, type ExtensionAssetBundle } from './upgradeCore';
 
-test('sanitizeConfig allows compactWidth down to 50px, expandedWidth min 360px, and clamps out-of-range values', () => {
-  const result = sanitizeConfig({
-    mode: 'pill',
-    compactWidth: 20,
-    compactHeight: 5,
-    expandedWidth: 300,
-    cornerRadius: 100,
-    earSize: 40,
-    topOffset: 50,
-    horizontalOffset: -900,
-    surfaceOpacity: 20,
-    surfaceColor: 'bad',
-    fontFamily: 'sf-rounded',
-    fontScale: 200,
-    hoverDelayMs: 999,
-    autoCollapseSec: 99,
-    defaultTimerMin: 999,
-    animationDurationMs: 2000,
-    accentColor: 'invalid',
+function loadAssetsFromDisk(): ExtensionAssetBundle {
+  const dir = path.resolve(process.cwd(), 'src/extension');
+  const iconsDir = path.join(dir, 'icons');
+  const icons: Record<string, string> = {};
+  for (const file of fs.readdirSync(iconsDir)) {
+    if (file.endsWith('.svg')) {
+      icons[file] = fs.readFileSync(path.join(iconsDir, file), 'utf-8');
+    }
+  }
+  return {
+    extensionJs: fs.readFileSync(path.join(dir, 'extension.js'), 'utf-8'),
+    prefsJs: fs.readFileSync(path.join(dir, 'prefs.js'), 'utf-8'),
+    upgradesCss: fs.readFileSync(path.join(dir, 'upgrades.css'), 'utf-8'),
+    keysXml: fs.readFileSync(path.join(dir, 'keys.xml'), 'utf-8'),
+    activitiesJs: fs.readFileSync(path.join(dir, 'activities.js'), 'utf-8'),
+    lockJs: fs.readFileSync(path.join(dir, 'lock.js'), 'utf-8'),
+    shellHook: fs.readFileSync(path.join(dir, 'ilot-shell.sh'), 'utf-8'),
+    icons,
+  };
+}
+
+test('DEFAULT_CONFIG enforces pure compact media and valid bounds', () => {
+  assert.equal(DEFAULT_CONFIG.compactShowTitle, false);
+  assert.ok(DEFAULT_CONFIG.compactWidth >= 130);
+  assert.equal(DEFAULT_CONFIG.idleContent, 'cat');
+  assert.equal(DEFAULT_CONFIG.enableWeather, false);
+  assert.equal(DEFAULT_CONFIG.enableSystemIdle, false);
+  assert.equal(DEFAULT_CONFIG.monitoredSites, '');
+});
+
+test('sanitizeConfig clamps invalid dimensions and supports cute idle modes', () => {
+  const cleaned = sanitizeConfig({
+    compactWidth: 50,
+    waveCount: 40,
+    idleContent: 'mochi',
+    barColor: 'invalid-color',
+    quietHoursStart: '99:99',
   });
-
-  assert.equal(result.mode, 'pill');
-  assert.equal(result.compactWidth, 50);
-  assert.equal(result.compactHeight, 26);
-  assert.equal(result.expandedWidth, 360);
-  assert.equal(result.cornerRadius, 28);
-  assert.equal(result.earSize, 0);
-  assert.equal(result.topOffset, 16);
-  assert.equal(result.horizontalOffset, -300);
-  assert.equal(result.surfaceOpacity, 70);
-  assert.equal(result.surfaceColor, '#000000');
-  assert.equal(result.fontFamily, 'sf-rounded');
-  assert.equal(result.fontScale, 120);
-  assert.equal(result.hoverDelayMs, 500);
-  assert.equal(result.autoCollapseSec, 15);
-  assert.equal(result.defaultTimerMin, 5);
-  assert.equal(result.animationDurationMs, 700);
-  assert.equal(result.accentColor, '#0A84FF');
-  assert.equal(DEFAULT_CONFIG.hideClockOnBar, true);
-  assert.equal(DEFAULT_CONFIG.idleContent, 'ambient');
+  assert.equal(cleaned.compactWidth, 130);
+  assert.equal(cleaned.waveCount, 9);
+  assert.equal(cleaned.idleContent, 'mochi');
+  assert.equal(cleaned.barColor, '#000000');
+  assert.equal(cleaned.quietHoursStart, '22:00');
 });
 
-test('compactWidth accepts 50 and 80 px cleanly', () => {
-  assert.equal(sanitizeConfig({ compactWidth: 50 }).compactWidth, 50);
-  assert.equal(sanitizeConfig({ compactWidth: 80 }).compactWidth, 80);
-});
-
-test('notch mode always enforces topOffset = 0 and keeps valid earSize', () => {
-  const result = sanitizeConfig({ mode: 'notch', topOffset: 12, earSize: 15 });
-  assert.equal(result.topOffset, 0);
-  assert.equal(result.earSize, 15);
-});
-
-test('metadata.json is valid JSON v12 containing GNOME Shell 45-50 keys', () => {
-  const raw = generateMetadataJson({ ...DEFAULT_CONFIG, gnomeVersion: '50' });
-  const parsed = JSON.parse(raw);
-
-  assert.equal(parsed.uuid, EXTENSION_UUID);
-  assert.equal(parsed['settings-schema'], EXTENSION_SCHEMA_ID);
-  assert.equal(parsed.version, 12);
-  assert.ok(Array.isArray(parsed['shell-version']));
-  assert.ok(parsed['shell-version'].includes('48'));
-  assert.ok(parsed['shell-version'].includes('49'));
-  assert.ok(parsed['shell-version'].includes('50'));
-});
-
-test('stylesheet.css matches Apple Dynamic Island v12 (all 7 features, squircle 36px, min-height 0, no tab header, no box-shadow)', () => {
-  const css = generateStylesheetCss({
+test('share hash encode/decode roundtrip preserves config', () => {
+  const custom = sanitizeConfig({
     ...DEFAULT_CONFIG,
-    mode: 'pill',
-    surfaceColor: '#0B0B0D',
-    compactWidth: 80,
-    cornerRadius: 24,
-    surfaceOpacity: 88,
-    accentColor: '#51A2DA',
-    fontFamily: 'inter',
-    fontScale: 110,
-    tabularNums: true,
-    topOffset: 8,
+    idleContent: 'eyes',
+    waveColor: '#30D158',
+    waveCount: 7,
+    customIdleText: 'Salut Fedora',
   });
-
-  assert.match(css, /Îlot v12/);
-  assert.match(css, /rgba\(11, 11, 13, 0\.88\)/);
-  assert.match(css, /border-radius:\s*36px;/);
-  assert.match(css, /\.ilot-idle-lens/);
-  assert.match(css, /\.ilot-idle-wave-box/);
-  assert.match(css, /\.ilot-compact-notif-dot/);
-  assert.match(css, /\.ilot-notif-title/);
-  assert.match(css, /\.ilot-wave-bar-lg/);
-  assert.match(css, /\.ilot-play-glyph-btn/);
-  assert.match(css, /\.ilot-capsule-narrow/);
-  assert.match(css, /\.ilot-progress-area/);
-  // v12 CSS classes
-  assert.match(css, /\.ilot-compact-osd-label/);
-  assert.match(css, /\.ilot-osd-bar/);
-  assert.match(css, /\.ilot-privacy-dot-mic/);
-  assert.match(css, /\.ilot-privacy-dot-cam/);
-  assert.match(css, /\.ilot-rec-dot/);
-  assert.match(css, /\.ilot-toast-label/);
-  assert.match(css, /\.ilot-pomo-dot-active/);
-  assert.match(css, /\.ilot-notif-count/);
-  assert.match(css, /\.ilot-mini-btn/);
-  assert.match(css, /\.ilot-shelf-row/);
-  assert.match(css, /\.ilot-shelf-name/);
-  assert.match(css, /\.ilot-cal-time/);
-  assert.match(css, /\.ilot-cal-date/);
-  assert.match(css, /#51A2DA/);
-  assert.match(css, /"Inter"/);
-  assert.match(css, /font-feature-settings:\s*"tnum"/);
-  assert.match(css, /min-height:\s*0;/);
-  assert.match(css, /box-shadow:\s*none;/);
-  assert.doesNotMatch(css, /box-shadow:\s*0\s+/);
-  assert.doesNotMatch(css, /ilot-tabs-row/);
-  assert.doesNotMatch(css, /ilot-metric-card/);
-  assert.doesNotMatch(css, /ilot-header-clock/);
+  const encoded = encodeConfigShareHash(custom);
+  const decoded = decodeConfigShareHash(encoded);
+  assert.deepEqual(decoded, custom);
 });
 
-test('extension.js v12 includes all 7 advanced features, preserves v11 invariants, and cleans up safely in disable()', () => {
-  const js50 = generateExtensionJs({
-    ...DEFAULT_CONFIG,
-    mode: 'notch',
-    gnomeVersion: '50',
-    compactWidth: 80,
-    expandedWidth: 440,
-    earSize: 14,
-    horizontalOffset: 25,
-    idleContent: 'ambient',
-    clockFormat: '24h',
-    showSeconds: false,
-    hoverDelayMs: 80,
-    autoCollapseSec: 0,
-    defaultTimerMin: 15,
-    adaptiveAlbumColor: true,
-    privacyIndicators: true,
-    liveActivities: true,
-    modules: {
-      ...DEFAULT_CONFIG.modules,
-      media: true,
-      timer: true,
-      notifications: true,
-      osd: true,
-      shelf: true,
-    },
-  });
-
-  // Pure Apple layout & preserved v11 invariants
-  assert.doesNotMatch(js50, /ilot-tabs-row/);
-  assert.doesNotMatch(js50, /_buildSystemView/);
-  assert.doesNotMatch(js50, /PROGRESS_TRACK_WIDTH/);
-  assert.doesNotMatch(js50, /affectsInputRegion/);
-  assert.doesNotMatch(js50, /this\._capsule\.connect\('button-press-event'/);
-  assert.match(js50, /const DEFAULT_IDLE_CONTENT = 'ambient'/);
-  assert.match(js50, /const DEFAULT_HIDE_CLOCK = true;/);
-  assert.match(js50, /_getClockActors\(\)/);
-  assert.match(js50, /dateMenu\._clockDisplay/);
-  assert.match(js50, /_watchClockContainer\(\)/);
-  assert.match(js50, /_getCompactHeight\(\)/);
-  assert.match(js50, /Main\.layoutManager\.panelBox\?\.height/);
-  assert.match(js50, /\} else \{\s*this\._compactSpacer\.show\(\);/);
-  assert.match(js50, /orientation:\s*Clutter\.Orientation\.VERTICAL/);
-  assert.match(js50, /Main\.layoutManager\.addTopChrome\(this\._root/);
-  assert.match(js50, /this\._compactTrigger = new St\.Button/);
-  assert.match(js50, /_startPointerWatch\(\)/);
-
-  // 1. OSD Volume/Brightness + scroll wheel
-  assert.match(js50, /_initOsdWrapper\(\)/);
-  assert.match(js50, /this\._origOsdShow/);
-  assert.match(js50, /this\._origOsdShowOne/);
-  assert.match(js50, /scroll-event/);
-  assert.match(js50, /wpctl/);
-
-  // 2. Privacy mic/cam dots + Bluetooth AirPods toast
-  assert.match(js50, /_pollPrivacyIndicators\(\)/);
-  assert.match(js50, /_initBluetoothListener\(\)/);
-  assert.match(js50, /org\.bluez\.Battery1/);
-  assert.match(js50, /set-mute/);
-
-  // 3. Adaptive album cover color
-  assert.match(js50, /import\('gi:\/\/GdkPixbuf'\)/);
-  assert.match(js50, /_extractAlbumColor/);
-  assert.match(js50, /_applyAdaptiveColors\(\)/);
-
-  // 4. Interactive playback seek + paused media + audio output button
-  assert.match(js50, /_seekToRatio/);
-  assert.match(js50, /SetPosition/);
-  assert.match(js50, /_trackId/);
-  assert.match(js50, /this\._mprisBusName !== null && this\._trackTitle !== ''/);
-  assert.match(js50, /_openAudioOutputMenu\(\)/);
-
-  // 5. Live Activities (screencast + UPower + Pomodoro 4-dot cycle)
-  assert.match(js50, /notify::screencast-in-progress/);
-  assert.match(js50, /org\.freedesktop\.UPower/);
-  assert.match(js50, /_pomoDots/);
-  assert.match(js50, /_togglePomodoroMode\(\)/);
-
-  // 6. File Shelf (DnD + ~/.cache/ilot-shelf.json + Clipboard + Open)
-  assert.match(js50, /this\._capsule\._delegate =/);
-  assert.match(js50, /handleDragOver/);
-  assert.match(js50, /acceptDrop/);
-  assert.match(js50, /ilot-shelf\.json/);
-  assert.match(js50, /St\.Clipboard\.get_default\(\)/);
-  assert.match(js50, /launch_default_for_uri/);
-
-  // 7. Stacked notifications (5 max) + Calendar mini-view
-  assert.match(js50, /MAX_NOTIF_HISTORY = 5/);
-  assert.match(js50, /_notifHistory/);
-  assert.match(js50, /_stepNotif/);
-  assert.match(js50, /_openCurrentNotification\(\)/);
-  assert.match(js50, /_buildCalendarView\(\)/);
-  assert.match(js50, /Main\.panel\.toggleCalendar/);
-
-  // Clean disable() teardown for all v12 hooks
-  assert.match(js50, /Main\.osdWindowManager\.show = this\._origOsdShow;/);
-  assert.match(js50, /Gio\.DBus\.system\.signal_unsubscribe\(this\._btSubId\)/);
-  assert.match(js50, /this\._upowerProxy\.disconnect\(this\._upowerSignalId\)/);
-  assert.match(js50, /Main\.screenshotUI\.disconnect\(this\._screencastSignalId\)/);
-  assert.match(js50, /this\._capsule\._delegate = null;/);
-
-  const js47 = generateExtensionJs({ ...DEFAULT_CONFIG, gnomeVersion: '47' });
-  assert.match(js47, /vertical:\s*true/);
+test('isQuietHoursActive handles daytime and overnight ranges', () => {
+  const late = new Date(2026, 0, 1, 23, 30);
+  const morning = new Date(2026, 0, 1, 6, 15);
+  const noon = new Date(2026, 0, 1, 12, 0);
+  assert.equal(isQuietHoursActive(true, '22:00', '07:00', late), true);
+  assert.equal(isQuietHoursActive(true, '22:00', '07:00', morning), true);
+  assert.equal(isQuietHoursActive(true, '22:00', '07:00', noon), false);
+  assert.equal(isQuietHoursActive(false, '22:00', '07:00', late), false);
 });
 
-test('gschema XML, prefs.js, and install script support v12 keys without System keys', () => {
-  const xml = generateGSchemaXml(DEFAULT_CONFIG);
-  assert.match(xml, new RegExp(`id="${EXTENSION_SCHEMA_ID}"`));
-  assert.match(xml, /<default>'ambient'<\/default>/);
-  assert.match(xml, /<key name="hide-default-clock" type="b">\s*<default>true<\/default>/);
-  assert.match(xml, /<key name="enable-osd" type="b">\s*<default>true<\/default>/);
-  assert.match(xml, /<key name="enable-shelf" type="b">\s*<default>true<\/default>/);
-  assert.match(xml, /<key name="enable-adaptive-color" type="b">\s*<default>true<\/default>/);
-  assert.match(xml, /<key name="enable-privacy-bt" type="b">\s*<default>true<\/default>/);
-  assert.match(xml, /<key name="enable-live-activities" type="b">\s*<default>true<\/default>/);
-  assert.match(xml, /<range min="50" max="280"\/>/);
-  assert.match(xml, /<range min="360" max="480"\/>/);
-  assert.doesNotMatch(xml, /enable-system/);
-
-  const prefs = generatePrefsJs();
-  assert.match(prefs, /Îlot v12/);
-  assert.doesNotMatch(prefs, /Îlot v11/);
-  assert.match(prefs, /bindSpin\(geometryGroup, 'compact-width', 'Largeur compacte \(px\)', 50, 280, 2\)/);
-  assert.match(prefs, /bindSpin\(geometryGroup, 'expanded-width', 'Largeur déployée \(px\)', 360, 480, 4\)/);
-  assert.match(prefs, /enable-osd/);
-  assert.match(prefs, /enable-shelf/);
-  assert.match(prefs, /enable-adaptive-color/);
-  assert.match(prefs, /enable-privacy-bt/);
-  assert.match(prefs, /enable-live-activities/);
-  assert.doesNotMatch(prefs, /enable-system/);
-
-  const install = generateInstallScript(DEFAULT_CONFIG);
-  assert.match(install, /Îlot v12/);
-  assert.match(install, /gsettings --schemadir/);
-  assert.match(install, /hide-default-clock true/);
-  assert.match(install, /glib-compile-schemas/);
+test('v14 generated bundle includes lock.js, activities.js, ilot-shell.sh and 18 icons', () => {
+  const files = applyExtensionUpgrades(DEFAULT_CONFIG, loadAssetsFromDisk());
+  const paths = new Set(files.map((f) => f.path));
+  assert.ok(paths.has('extension.js'));
+  assert.ok(paths.has('prefs.js'));
+  assert.ok(paths.has('stylesheet.css'));
+  assert.ok(paths.has('activities.js'));
+  assert.ok(paths.has('lock.js'));
+  assert.ok(paths.has('ilot-shell.sh'));
+  const iconCount = files.filter((f) => f.path.startsWith('icons/') && f.path.endsWith('.svg')).length;
+  assert.equal(iconCount, 18);
 });
 
-test('generateAllExtensionFiles returns all 7 downloadable files', () => {
-  const files = generateAllExtensionFiles(DEFAULT_CONFIG);
-  assert.equal(files.length, 7);
+test('metadata.json targets GNOME 50/51 with unlock-dialog session mode and v14', () => {
+  const files = applyExtensionUpgrades(DEFAULT_CONFIG, loadAssetsFromDisk());
+  const metaFile = files.find((f) => f.filename === 'metadata.json');
+  assert.ok(metaFile);
+  const meta = JSON.parse(metaFile.content);
+  assert.equal(meta.version, 14);
+  assert.deepEqual(meta['session-modes'], ['user', 'unlock-dialog']);
+  assert.ok(meta['shell-version'].includes('50'));
+  assert.ok(meta['shell-version'].includes('51'));
 });
 
-test('helper formatters and color utilities work accurately', () => {
-  assert.equal(clamp(NaN, 10, 20), 10);
-  assert.equal(sanitizeHexColor('#51a2da'), '#51A2DA');
-  assert.equal(hexToRgba('#0A84FF', 0.25), 'rgba(10, 132, 255, 0.25)');
-  assert.deepEqual(hexToRgbNormalized('#000000'), [0, 0, 0]);
-  assert.deepEqual(hexToRgbNormalized('#FFFFFF'), [1, 1, 1]);
-  assert.equal(formatClock(new Date('2026-12-23T09:05:07'), '24h', false), '09:05');
-  assert.equal(formatClock(new Date('2026-12-23T09:05:07'), '24h', true), '09:05:07');
-  assert.equal(formatClock(new Date('2026-12-23T14:05:07'), '12h', false), '2:05 PM');
-  assert.equal(formatSeconds(305), '05:05');
-  assert.equal(formatSeconds(-5), '00:00');
-  assert.equal(formatFileSize(2048), '2 Ko');
-  assert.equal(formatFileSize(2_500_000), '2,4 Mo');
-  assert.equal(inferFileKind('photo.png'), 'image');
-  assert.equal(inferFileKind('ilot.zip'), 'archive');
-  assert.equal(inferFileKind('extension.js'), 'code');
-  assert.equal(inferFileKind('notes.pdf'), 'doc');
+test('generated GSettings XML has zero duplicate keys and unifies hide-fullscreen', () => {
+  const files = applyExtensionUpgrades(DEFAULT_CONFIG, loadAssetsFromDisk());
+  const xmlFile = files.find((f) => f.filename.endsWith('.gschema.xml'));
+  assert.ok(xmlFile);
+  const names = [...xmlFile.content.matchAll(/<key\s+name="([^"]+)"/g)].map((m) => m[1]);
+  assert.equal(names.length, new Set(names).size, 'Duplicate GSettings keys found!');
+  assert.ok(names.includes('hide-fullscreen'));
+  assert.ok(!names.includes('hide-on-fullscreen'));
+  assert.ok(names.includes('wave-speed'));
+  assert.ok(names.includes('quiet-hours-enabled'));
+  assert.ok(names.includes('lock-screen-pill'));
+});
+
+test('generated extension.js removes per-second disk I/O and cleans up signals', () => {
+  const files = applyExtensionUpgrades(DEFAULT_CONFIG, loadAssetsFromDisk());
+  const ext = files.find((f) => f.filename === 'extension.js')!.content;
+  assert.ok(!ext.includes('affectsInputRegion'));
+  assert.ok(!ext.includes('window.alert'));
+  assert.ok(ext.includes('_scanLocalIcons'));
+  assert.ok(ext.includes('_remoteHandles'));
+  assert.ok(ext.includes('_bubbleClickId'));
+  assert.ok(ext.includes('this._activities?.destroy()'));
+  assert.ok(ext.includes('this._lockPill?.destroy()'));
+  assert.ok(ext.includes("if (mode === 'cat')"));
+  assert.ok(ext.includes("if (mode === 'eyes')"));
+  assert.ok(ext.includes("if (mode === 'mochi')"));
+  assert.ok(ext.includes("if (mode === 'orbit')"));
+});
+
+test('lock.js shows zero private media, notifications, or shelf content', () => {
+  const lockJs = fs.readFileSync(path.resolve(process.cwd(), 'src/extension/lock.js'), 'utf-8');
+  assert.ok(!lockJs.includes('mpris'));
+  assert.ok(!lockJs.includes('notif'));
+  assert.ok(!lockJs.includes('shelf'));
+  assert.ok(lockJs.includes('destroy()'));
+});
+
+test('no generated stylesheet or source uses window.alert or Wayland halo box-shadow: 0 ', () => {
+  const cfgContent = fs.readFileSync(path.resolve(process.cwd(), 'src/components/Configurator.tsx'), 'utf-8');
+  const appContent = fs.readFileSync(path.resolve(process.cwd(), 'src/App.tsx'), 'utf-8');
+  assert.ok(!cfgContent.includes('window.alert'));
+  assert.ok(!appContent.includes('window.alert'));
+  const files = applyExtensionUpgrades(DEFAULT_CONFIG, loadAssetsFromDisk());
+  const css = files.find((f) => f.filename === 'stylesheet.css')!.content;
+  assert.ok(!css.includes('box-shadow: 0 '));
 });

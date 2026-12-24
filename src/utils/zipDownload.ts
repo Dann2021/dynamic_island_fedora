@@ -1,6 +1,7 @@
 import JSZip from 'jszip';
 import type { IslandConfig } from '../types/island';
-import { EXTENSION_UUID, generateAllExtensionFiles } from './extensionGenerator';
+import { EXTENSION_UUID } from './extensionGenerator';
+import { generateAllExtensionFiles } from './upgrades';
 
 export async function downloadExtensionZip(config: IslandConfig): Promise<string> {
   const zip = new JSZip();
@@ -20,7 +21,7 @@ export async function downloadExtensionZip(config: IslandConfig): Promise<string
     compressionOptions: { level: 9 },
   });
 
-  const filename = `${EXTENSION_UUID}.zip`;
+  const filename = `${EXTENSION_UUID}-v14.zip`;
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;

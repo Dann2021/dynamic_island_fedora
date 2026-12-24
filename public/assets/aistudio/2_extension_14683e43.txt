@@ -1,0 +1,3754 @@
+PROJET dynamic_island_fedora — 2_extension.txt
+Chaque fichier commence par ===== FICHIER: chemin =====
+
+===== FICHIER: src/extension/activities.js =====
+// Fin de commande, Ne pas déranger, capture, rendez-vous et clé USB
+import Gio from 'gi://Gio';
+import GLib from 'gi://GLib';
+import St from 'gi://St';
+import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+
+export class Activities {
+    constructor(ilot) {
+        this._ilot = ilot;
+        this._links = [];
+        this._warned = new Set();
+
+        // Signal envoyé par ilot-shell.sh
+        this._commandId = Gio.DBus.session.signal_subscribe(null, 'org.ilot.Command', 'Done',
+            '/org/ilot', null, Gio.DBusSignalFlags.NONE, (...args) => {
+                const [name, status, seconds] = args[5].deepUnpack();
+                if (!this._on('enable-command-alert') || seconds < this._num('command-min-seconds')) return;
+                const ok = status === 0;
+                this._toast(ok ? 'object-select-symbolic' : 'window-close-symbolic',
+                    `${name} : ${ok ? 'terminé' : 'échec'}`,
+                    seconds < 60 ? `${seconds} s` : `${Math.floor(seconds / 60)} min`);
+            });
+
+        const notif = new Gio.Settings({schema_id: 'org.gnome.desktop.notifications'});
+        this._link(notif, 'changed::show-banners', () => {
+            if (!this._on('enable-dnd-alert')) return;
+            const quiet = !notif.get_boolean('show-banners');
+            this._toast(quiet ? 'weather-clear-night-symbolic' : 'preferences-system-notifications-symbolic',
+                'Ne pas déranger', quiet ? 'Activé' : 'Désactivé');
+        });
+
+        if (Main.screenshotUI) {
+            this._link(Main.screenshotUI, 'screenshot-taken', (_ui, file) => {
+                if (!this._on('enable-screenshot-action')) return;
+                this._action(new Gio.FileIcon({file}), () =>
+                    Gio.AppInfo.launch_default_for_uri(file.get_uri(), null));
+            });
+        }
+
+        this._volumes = Gio.VolumeMonitor.get();
+        this._link(this._volumes, 'mount-added', (_m, mount) => {
+            if (!this._on('enable-usb-alert') || !mount.can_eject())
+                return;
+            this._toast('drive-removable-media-symbolic', mount.get_name(), 'Branché');
+            this._action(Gio.icon_new_for_string('media-eject-symbolic'), () => {
+                mount.eject_with_operation(Gio.MountUnmountFlags.NONE, null, null, (m, res) => {
+                    try {
+                        m.eject_with_operation_finish(res);
+                        this._toast('object-select-symbolic', 'Clé éjectée', '');
+                    } catch (e) {
+                        this._toast('window-close-symbolic', 'Éjection impossible', '');
+                    }
+                });
+            });
+        });
+
+        this._down = new Set();
+        this._healthId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, this._num('health-interval-minutes') * 60, () => {
+            this._checkSites();
+            this._checkDisk();
+            return GLib.SOURCE_CONTINUE;
+        });
+
+        this._calendarId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 60, () => {
+            this._checkCalendar();
+            return GLib.SOURCE_CONTINUE;
+        });
+    }
+
+    _on(key) {
+        return this._ilot._settings.get_boolean(key);
+    }
+
+    _num(key) {
+        return this._ilot._settings.get_int(key);
+    }
+
+    _link(object, signal, callback) {
+        this._links.push([object, object.connect(signal, callback)]);
+    }
+
+    _toast(icon, label, sub) {
+        this._ilot._showToast('activity', icon, label, sub);
+    }
+
+    // Petit bouton rond à gauche de l'îlot, visible 6 secondes
+    _action(gicon, run) {
+        this._clearAction();
+        if (Main.layoutManager.primaryMonitor?.inFullscreen)
+            return;
+        const size = this._ilot._getCompactHeight();
+        const {x, y} = this._ilot._getTargetGeometry(false);
+        this._button = new St.Button({style_class: 'ilot-bubble',
+            child: new St.Icon({gicon, icon_size: size - 10, style: 'color: white;'})});
+        this._button.set_size(size, size);
+        this._button.set_position(x - size - 8, y);
+        this._button.connect('clicked', () => {
+            run();
+            this._clearAction();
+        });
+        Main.layoutManager.addTopChrome(this._button);
+        this._actionId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, this._num('action-duration-sec'), () => {
+            this._actionId = null;
+            this._clearAction();
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    _clearAction() {
+        if (this._actionId)
+            GLib.source_remove(this._actionId);
+        this._button?.destroy();
+        this._actionId = this._button = null;
+    }
+
+    // Silencieux tant que tout va bien : alerte à la panne puis au retour
+    _checkSites() {
+        const sites = this._ilot._settings.get_string('monitored-sites').split(/[\s,]+/)
+            .filter(url => /^https?:\/\//.test(url));
+        for (const url of sites) {
+            const curl = Gio.Subprocess.new(['curl', '-sfL', '--max-time', '15', '-o', '/dev/null', url],
+                Gio.SubprocessFlags.NONE);
+            curl.wait_async(null, (process, res) => {
+                process.wait_finish(res);
+                if (this._destroyed) return;
+                const ok = process.get_successful();
+                const host = url.split('/')[2];
+                if (!ok && !this._down.has(url)) {
+                    this._down.add(url);
+                    this._toast('window-close-symbolic', host, 'Injoignable');
+                } else if (ok && this._down.delete(url)) {
+                    this._toast('object-select-symbolic', host, 'De retour');
+                }
+            });
+        }
+    }
+
+    _checkDisk() {
+        const info = Gio.File.new_for_path(GLib.get_home_dir())
+            .query_filesystem_info('filesystem::size,filesystem::free', null);
+        const ratio = info.get_attribute_uint64('filesystem::free') /
+            info.get_attribute_uint64('filesystem::size');
+        if (ratio < this._num('disk-threshold') / 100 && !this._diskWarned)
+            this._toast('drive-harddisk-symbolic', 'Disque presque plein', `${Math.round(ratio * 100)} % libre`);
+        this._diskWarned = ratio < this._num('disk-threshold') / 100;
+    }
+
+    // S'appuie sur une partie interne de GNOME : silencieux si elle change
+    _checkCalendar() {
+        if (!this._on('enable-calendar-alert')) return;
+        try {
+            const source = Main.panel.statusArea.dateMenu._calendar._eventSource;
+            const now = new Date();
+            const soon = new Date(now.getTime() + this._num('calendar-lead-minutes') * 60000);
+            for (const event of source.getEvents(now, soon)) {
+                const start = event.date.getTime();
+                const key = `${event.summary}${start}`;
+                if (start <= now.getTime() || start > soon.getTime() || this._warned.has(key))
+                    continue;
+                this._warned.add(key);
+                this._toast('alarm-symbolic', event.summary,
+                    `dans ${Math.ceil((start - now.getTime()) / 60000)} min`);
+            }
+        } catch (e) {
+            console.debug(`Îlot agenda : ${e.message}`);
+        }
+    }
+
+    destroy() {
+        this._destroyed = true;
+        GLib.source_remove(this._healthId);
+        Gio.DBus.session.signal_unsubscribe(this._commandId);
+        GLib.source_remove(this._calendarId);
+        this._links.forEach(([object, id]) => object.disconnect(id));
+        this._links = [];
+        this._clearAction();
+    }
+}
+
+===== FICHIER: src/extension/extension.js =====
+// Îlot v12 — Dynamic Island fidèle au design Apple pour GNOME Shell 50
+// UUID : ilot@fedora-desktop · Compatible GNOME 45–50 (Wayland & X11)
+// Design v12 : OSD volume/luminosité + molette, confidentialité micro/caméra & Bluetooth,
+// couleur adaptative de pochette, seek interactif, activités en direct (capture écran, batterie,
+// Pomodoro), étagère glisser-déposer et notifications empilées avec mini-calendrier.
+
+import Clutter from 'gi://Clutter';
+import Gio from 'gi://Gio';
+import GLib from 'gi://GLib';
+import Pango from 'gi://Pango';
+import St from 'gi://St';
+
+import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
+import * as DND from 'resource:///org/gnome/shell/ui/dnd.js';
+import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import {Activities} from './activities.js';
+import {LockPill} from './lock.js';
+
+const ANIM_MODE = Clutter.AnimationMode.EASE_OUT_BACK;
+const IS_NOTCH_MODE = false;
+const EAR_SIZE = 0;
+const SURFACE_RGB = [0, 0, 0];
+const ACCENT_RGB = [0.039, 0.518, 1];
+const DEFAULT_WIDTH = 108;
+const DEFAULT_EXPANDED_WIDTH = 416;
+const DEFAULT_HEIGHT = 24;
+const DEFAULT_HORIZONTAL_OFFSET = 0;
+const DEFAULT_DURATION_MS = 520;
+const DEFAULT_HOVER_DELAY_MS = 60;
+const DEFAULT_AUTO_COLLAPSE_SEC = 0;
+const TOP_OFFSET = 6;
+const DEFAULT_EXPAND_ON_HOVER = true;
+const DEFAULT_HIDE_CLOCK = true;
+const DEFAULT_HIDE_FULLSCREEN = true;
+const DEFAULT_IDLE_CONTENT = 'clock';
+const DEFAULT_CLOCK_FORMAT = '24h';
+const DEFAULT_SHOW_SECONDS = false;
+const DEFAULT_COMPACT_SHOW_TITLE = false;
+const DEFAULT_MEDIA_INDICATOR = 'equalizer';
+const DEFAULT_ANIMATE_EQ = true;
+const DEFAULT_TIMER_MIN = 5;
+const DEFAULT_ENABLE_NOTIFICATIONS = true;
+const DEFAULT_ENABLE_OSD = false;
+const DEFAULT_ENABLE_SHELF = true;
+const DEFAULT_ADAPTIVE_COLOR = true;
+const DEFAULT_PRIVACY_BT = true;
+const DEFAULT_LIVE_ACTIVITIES = true;
+const ENABLED_TABS = ["media","timer"];
+const MAX_NOTIF_HISTORY = 5;
+const MAX_SHELF_ITEMS = 8;
+
+export default class IlotExtension extends Extension {
+    enable() {
+        try {
+            this._settings = this.getSettings();
+        } catch (_e) {
+            this._settings = null;
+        }
+
+        this._expanded = false;
+        this._activeTab = this._pickInitialTab();
+        this._timers = [];
+        this._oneShotTimers = [];
+        this._signals = [];
+        this._hoverTimerId = null;
+        this._pointerWatchId = null;
+        this._outsideTicks = 0;
+        this._originalClockVisible = null;
+        this._clockOriginalStates = [];
+        this._clockVisSignals = [];
+        this._clockVisSignalId = null;
+        this._applyingClockVis = false;
+        this._panelHeightChangedId = null;
+        this._wavePhase = 0;
+        this._idlePhase = 0;
+        this._idleTick = 0;
+
+        // État Média (MPRIS) & couleur adaptative
+        this._mprisBusName = null;
+        this._isPlaying = false;
+        this._trackTitle = '';
+        this._trackId = '';
+        this._trackLengthUs = 0;
+        this._trackPositionUs = 0;
+        this._progressRatio = 0;
+        this._currentArtUrl = '';
+        this._albumRgb = null;
+        this._coverTmpPath = GLib.build_filenamev([GLib.get_tmp_dir(), 'ilot-cover.img']);
+
+        // État Minuteur & cycle Pomodoro (4 sessions Focus / Pause)
+        this._timerDurationSec = this._getInt('default-timer-min', DEFAULT_TIMER_MIN) * 60;
+        this._timerRemainingSec = this._timerDurationSec;
+        this._timerRunning = false;
+        this._pomoMode = 'focus';
+        this._pomoSession = 1;
+
+        // État Notifications GNOME en direct (pile de 5)
+        this._notifTimerId = null;
+        this._notifSources = new Map();
+        this._traySignals = [];
+        this._notifHistory = [];
+        this._notifIndex = 0;
+        this._activeNotif = null;
+        this._notifBannerActive = false;
+        this._notifUnread = false;
+
+        // État OSD Volume / Luminosité
+        this._osdTimerId = null;
+        this._osdActive = false;
+        this._osdIcon = 'audio-volume-high-symbolic';
+        this._osdLevel = 0;
+        this._origOsdShow = null;
+        this._origOsdShowOne = null;
+
+        // État Confidentialité micro / caméra & Bluetooth
+        this._micActive = false;
+        this._camActive = false;
+        this._btSubId = null;
+        this._toastTimerId = null;
+        this._toastActive = false;
+        this._toastKind = 'bt';
+        this._toastIcon = 'audio-headphones-symbolic';
+        this._toastLabel = '';
+        this._toastSub = '';
+
+        // État Activités en direct (Capture écran + Batterie UPower)
+        this._screencastActive = false;
+        this._screencastSec = 0;
+        this._screencastSignalId = null;
+        this._upowerProxy = null;
+        this._upowerSignalId = null;
+        this._lastBatteryState = -1;
+        this._lowBatteryAlerted = false;
+
+        // État Étagère de fichiers (AirDrop / DropZone)
+        this._shelfPath = GLib.build_filenamev([GLib.get_user_cache_dir(), 'ilot-shelf.json']);
+        this._shelfItems = this._loadShelf();
+
+        this._buildUi();
+
+        Main.layoutManager.addTopChrome(this._root, {
+            affectsStruts: false,
+            trackFullscreen: this._getBool('hide-on-fullscreen', DEFAULT_HIDE_FULLSCREEN),
+        });
+
+        const parent = this._root.get_parent();
+        if (parent && Main.layoutManager.panelBox?.get_parent?.() === parent)
+            parent.set_child_above_sibling(this._root, Main.layoutManager.panelBox);
+
+        this._watchClockContainer();
+        this._syncClockVisibility();
+        const postEnableClockId = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
+            this._oneShotTimers = this._oneShotTimers.filter(id => id !== postEnableClockId);
+            this._watchClockContainer();
+            this._syncClockVisibility();
+            this._syncCompactContent();
+            this._reposition(false);
+            return GLib.SOURCE_REMOVE;
+        });
+        this._oneShotTimers.push(postEnableClockId);
+
+        this._setActiveTab(this._activeTab);
+        this._syncCompactContent();
+        this._reposition(false);
+        this._root.show();
+        this._refreshInputRegion();
+
+        this._startMainLoop();
+        this._startWaveLoop();
+        this._discoverMprisPlayer();
+        this._initNotificationListener();
+        this._initOsdWrapper();
+        this._initBluetoothListener();
+        this._initLiveActivities();
+
+        this._monitorsChangedId = Main.layoutManager.connect(
+            'monitors-changed',
+            () => this._reposition(false)
+        );
+        if (Main.layoutManager.panelBox) {
+            this._panelHeightChangedId = Main.layoutManager.panelBox.connect(
+                'notify::height',
+                () => {
+                    this._syncCompactContent();
+                    this._reposition(false);
+                }
+            );
+        }
+
+        if (this._settings) {
+            this._settingsChangedId = this._settings.connect('changed', () => {
+                this._applyAdaptiveColors();
+                this._syncClockVisibility();
+                this._syncCompactContent();
+                this._reposition(false);
+                this._refreshInputRegion();
+            });
+        }
+        this._activities = new Activities(this);
+        this._lockPill = new LockPill(this);
+        this._signals.push([Main.sessionMode,
+            Main.sessionMode.connect('updated', () => this._syncPanel())]);
+        this._reposition(false);
+        this._watchScreen();
+        this._applyAdaptiveColors();
+    }
+
+    _pickInitialTab() {
+        const pref = this._getString('default-tab', 'media');
+        return ENABLED_TABS.includes(pref) ? pref : ENABLED_TABS[0];
+    }
+
+    _getBool(key, fallback) {
+        try {
+            return this._settings ? this._settings.get_boolean(key) : fallback;
+        } catch (_e) {
+            return fallback;
+        }
+    }
+
+    _getInt(key, fallback) {
+        try {
+            return this._settings ? this._settings.get_int(key) : fallback;
+        } catch (_e) {
+            return fallback;
+        }
+    }
+
+    _getString(key, fallback) {
+        try {
+            return this._settings ? this._settings.get_string(key) : fallback;
+        } catch (_e) {
+            return fallback;
+        }
+    }
+
+    _refreshInputRegion() {
+        try {
+            if (typeof Main.layoutManager._queueUpdateRegions === 'function')
+                Main.layoutManager._queueUpdateRegions();
+        } catch (_e) {
+            // Ignore
+        }
+    }
+
+    _createNotchEar(isLeft) {
+        const size = this._getInt('ear-size', EAR_SIZE);
+        const ear = new St.DrawingArea({
+            style_class: 'ilot-ear',
+            width: size,
+            height: size,
+            y_align: Clutter.ActorAlign.START,
+            reactive: false,
+        });
+        ear.connect('repaint', area => {
+            const cr = area.get_context();
+            const [w, h] = area.get_surface_size();
+            cr.setSourceRGBA(SURFACE_RGB[0], SURFACE_RGB[1], SURFACE_RGB[2], 1);
+            if (isLeft) {
+                cr.moveTo(0, 0);
+                cr.lineTo(w, 0);
+                cr.lineTo(w, h);
+                cr.arcNegative(0, h, h, 0, -Math.PI / 2);
+            } else {
+                cr.moveTo(w, 0);
+                cr.lineTo(0, 0);
+                cr.lineTo(0, h);
+                cr.arc(w, h, h, Math.PI, -Math.PI / 2);
+            }
+            cr.closePath();
+            cr.fill();
+            cr.$dispose();
+        });
+        return ear;
+    }
+
+    _buildIdleLens(size = 16) {
+        const lens = new St.DrawingArea({
+            style_class: 'ilot-idle-lens',
+            width: size,
+            height: size,
+            y_align: Clutter.ActorAlign.CENTER,
+            x_align: Clutter.ActorAlign.CENTER,
+            reactive: false,
+        });
+        lens.connect('repaint', area => {
+            const cr = area.get_context();
+            const [w, h] = area.get_surface_size();
+            const cx = w / 2;
+            const cy = h / 2;
+            const pulse = 0.5 + 0.5 * Math.sin(this._idlePhase || 0);
+
+            // Halo ambiant doux (teinté par la pochette si activé)
+            const adaptive = this._albumRgb && this._getBool('enable-adaptive-color', DEFAULT_ADAPTIVE_COLOR);
+            const haloRgb = adaptive ? this._albumRgb : ACCENT_RGB;
+            cr.setSourceRGBA(haloRgb[0], haloRgb[1], haloRgb[2], 0.18 + pulse * 0.24);
+            cr.arc(cx, cy, Math.min(cx, cy), 0, Math.PI * 2);
+            cr.fill();
+
+            // Boîtier verre obsidienne façon capteur MacBook Pro
+            cr.setSourceRGBA(0.055, 0.067, 0.094, 1);
+            cr.arc(cx, cy, Math.min(cx, cy) - 1.5, 0, Math.PI * 2);
+            cr.fill();
+
+            cr.setLineWidth(1);
+            cr.setSourceRGBA(1, 1, 1, 0.16);
+            cr.arc(cx, cy, Math.min(cx, cy) - 1.5, 0, Math.PI * 2);
+            cr.stroke();
+
+            // Iris lumineux pulsant
+            const coreR = Math.max(2.2, (Math.min(cx, cy) - 4.2) * (0.86 + pulse * 0.22));
+            cr.setSourceRGBA(haloRgb[0], haloRgb[1], haloRgb[2], 0.78 + pulse * 0.22);
+            cr.arc(cx, cy, coreR, 0, Math.PI * 2);
+            cr.fill();
+
+            // Reflet spéculaire Apple
+            cr.setSourceRGBA(0.92, 0.96, 1.0, 0.65 + pulse * 0.25);
+            cr.arc(cx - coreR * 0.28, cy - coreR * 0.28, Math.max(0.8, coreR * 0.34), 0, Math.PI * 2);
+            cr.fill();
+
+            cr.$dispose();
+        });
+        return lens;
+    }
+
+    _buildIdleWave(count = 5) {
+        const box = new St.BoxLayout({
+            orientation: Clutter.Orientation.HORIZONTAL,
+            style_class: 'ilot-idle-wave-box',
+            y_align: Clutter.ActorAlign.CENTER,
+            x_align: Clutter.ActorAlign.CENTER,
+            height: 16,
+        });
+        const bars = [];
+        const baseHeights = count === 7
+            ? [5, 9, 13, 15, 11, 8, 5]
+            : [5, 9, 13, 9, 5];
+        for (let i = 0; i < count; i++) {
+            const bar = new St.Widget({
+                style_class: i % 2 === 0 ? 'ilot-idle-bar' : 'ilot-idle-bar-alt',
+                height: baseHeights[i] || 6,
+                y_align: Clutter.ActorAlign.CENTER,
+                opacity: 195,
+            });
+            bars.push(bar);
+            box.add_child(bar);
+        }
+        return { box, bars };
+    }
+
+    _buildWaveform(large = false) {
+        const box = new St.BoxLayout({
+            orientation: Clutter.Orientation.HORIZONTAL,
+            style_class: 'ilot-wave-box',
+            y_align: Clutter.ActorAlign.CENTER,
+            height: large ? 24 : 14,
+        });
+        const bars = [];
+        const initHeights = large ? [6, 13, 21, 12, 17, 8] : [4, 8, 12, 7, 10, 4];
+        for (const h of initHeights) {
+            const bar = new St.Widget({
+                style_class: large ? 'ilot-wave-bar-lg' : 'ilot-wave-bar',
+                height: h,
+                y_align: Clutter.ActorAlign.CENTER,
+            });
+            bars.push(bar);
+            box.add_child(bar);
+        }
+        return { box, bars };
+    }
+
+    _buildUi() {
+        this._root = new St.BoxLayout({
+            orientation: Clutter.Orientation.HORIZONTAL,
+            style_class: 'ilot-root',
+            reactive: true,
+        });
+
+        const earSize = this._getInt('ear-size', EAR_SIZE);
+        if (IS_NOTCH_MODE && earSize > 0)
+            this._root.add_child(this._createNotchEar(true));
+
+        this._capsule = new St.BoxLayout({
+            orientation: Clutter.Orientation.VERTICAL,
+            style_class: 'ilot-capsule',
+            reactive: true,
+            track_hover: true,
+            width: this._getInt('compact-width', DEFAULT_WIDTH),
+        });
+        this._root.add_child(this._capsule);
+
+        if (IS_NOTCH_MODE && earSize > 0)
+            this._root.add_child(this._createNotchEar(false));
+
+        // ── Rangée compacte encapsulée dans un St.Button dédié ───────────
+        this._compactRow = new St.BoxLayout({
+            orientation: Clutter.Orientation.HORIZONTAL,
+            style_class: 'ilot-compact-row',
+            y_align: Clutter.ActorAlign.CENTER,
+            x_align: Clutter.ActorAlign.CENTER,
+            x_expand: true,
+            height: this._getCompactHeight(),
+        });
+
+        this._idleLens = this._buildIdleLens(16);
+        this._idleLens.hide();
+
+        this._compactSpacer = new St.Widget({ x_expand: true });
+        this._compactSpacer.hide();
+
+        const idleWave = this._buildIdleWave(5);
+        this._idleWaveBox = idleWave.box;
+        this._idleWaveBars = idleWave.bars;
+        this._idleWaveBox.hide();
+
+        const idleCenterWave = this._buildIdleWave(7);
+        this._idleCenterWaveBox = idleCenterWave.box;
+        this._idleCenterWaveBars = idleCenterWave.bars;
+        this._idleCenterWaveBox.hide();
+
+        this._compactArt = new St.Bin({
+            style_class: 'ilot-compact-art',
+            y_align: Clutter.ActorAlign.CENTER,
+            visible: false,
+            child: new St.Icon({
+                icon_name: 'audio-x-generic-symbolic',
+                icon_size: 11,
+                style_class: 'ilot-album-icon',
+            }),
+        });
+
+        this._compactTitle = new St.Label({
+            text: '',
+            style_class: 'ilot-compact-title',
+            x_expand: true,
+            y_align: Clutter.ActorAlign.CENTER,
+            visible: false,
+        });
+        this._compactTitle.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+
+        this._compactClock = new St.Label({
+            text: this._formatNow(),
+            style_class: 'ilot-compact-clock',
+            x_align: Clutter.ActorAlign.CENTER,
+            y_align: Clutter.ActorAlign.CENTER,
+            visible: false,
+        });
+        this._compactClock.clutter_text.ellipsize = Pango.EllipsizeMode.NONE;
+
+        this._compactTimer = new St.Label({
+            text: '',
+            style_class: 'ilot-compact-timer',
+            x_align: Clutter.ActorAlign.CENTER,
+            y_align: Clutter.ActorAlign.CENTER,
+            visible: false,
+        });
+
+        this._compactNotifIcon = new St.Icon({
+            icon_name: 'preferences-system-notifications-symbolic',
+            icon_size: 13,
+            style_class: 'ilot-compact-notif-icon',
+            y_align: Clutter.ActorAlign.CENTER,
+            visible: false,
+        });
+
+        this._compactNotifLabel = new St.Label({
+            text: '',
+            style_class: 'ilot-compact-notif-label',
+            x_expand: true,
+            y_align: Clutter.ActorAlign.CENTER,
+            visible: false,
+        });
+        this._compactNotifLabel.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+
+        this._compactNotifDot = new St.Widget({
+            style_class: 'ilot-compact-notif-dot',
+            y_align: Clutter.ActorAlign.CENTER,
+            visible: false,
+        });
+
+        const compactWave = this._buildWaveform(false);
+        this._compactWaveBox = compactWave.box;
+        this._compactWaveBars = compactWave.bars;
+        this._compactWaveBox.hide();
+
+        // Éléments compacts v12 : OSD volume/luminosité, enregistrement, toast Bluetooth/batterie, points confidentialité
+        this._compactOsdIcon = new St.Icon({
+            icon_name: 'audio-volume-high-symbolic',
+            icon_size: 13,
+            style_class: 'ilot-compact-osd-icon',
+            y_align: Clutter.ActorAlign.CENTER,
+            visible: false,
+        });
+        this._compactOsdBar = new St.DrawingArea({
+            style_class: 'ilot-osd-bar',
+            width: 84,
+            height: 10,
+            x_expand: true,
+            y_align: Clutter.ActorAlign.CENTER,
+            visible: false,
+        });
+        this._compactOsdBar.connect('repaint', area => {
+            const cr = area.get_context();
+            const [w, h] = area.get_surface_size();
+            const barH = 5;
+            const r = barH / 2;
+            const cy = h / 2;
+            const lvl = Math.max(0, Math.min(1, this._osdLevel || 0));
+            cr.setLineCap(1);
+            cr.setLineWidth(barH);
+            cr.setSourceRGBA(1, 1, 1, 0.22);
+            cr.moveTo(r, cy);
+            cr.lineTo(Math.max(r, w - r), cy);
+            cr.stroke();
+            if (lvl > 0.01) {
+                cr.setSourceRGBA(0.96, 0.96, 0.97, 0.98);
+                cr.moveTo(r, cy);
+                cr.lineTo(Math.max(r, Math.min(w - r, w * lvl - r)), cy);
+                cr.stroke();
+            }
+            cr.$dispose();
+        });
+        this._compactOsdLabel = new St.Label({
+            text: '',
+            style_class: 'ilot-compact-osd-label',
+            y_align: Clutter.ActorAlign.CENTER,
+            visible: false,
+        });
+
+        this._compactRecDot = new St.Widget({
+            style_class: 'ilot-rec-dot',
+            y_align: Clutter.ActorAlign.CENTER,
+            visible: false,
+        });
+        this._compactRecLabel = new St.Label({
+            text: '00:00',
+            style_class: 'ilot-compact-rec-label',
+            y_align: Clutter.ActorAlign.CENTER,
+            visible: false,
+        });
+
+        this._compactToastIcon = new St.Icon({
+            icon_name: 'audio-headphones-symbolic',
+            icon_size: 13,
+            style_class: 'ilot-toast-icon-bt',
+            y_align: Clutter.ActorAlign.CENTER,
+            visible: false,
+        });
+        this._compactToastLabel = new St.Label({
+            text: '',
+            style_class: 'ilot-toast-label',
+            x_expand: true,
+            y_align: Clutter.ActorAlign.CENTER,
+            visible: false,
+        });
+        this._compactToastLabel.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+        this._compactToastSub = new St.Label({
+            text: '',
+            style_class: 'ilot-toast-sub',
+            y_align: Clutter.ActorAlign.CENTER,
+            visible: false,
+        });
+
+        this._privacyMicDot = new St.Widget({
+            style_class: 'ilot-privacy-dot-mic',
+            y_align: Clutter.ActorAlign.CENTER,
+            visible: false,
+        });
+        this._privacyCamDot = new St.Widget({
+            style_class: 'ilot-privacy-dot-cam',
+            y_align: Clutter.ActorAlign.CENTER,
+            visible: false,
+        });
+
+        this._compactRow.add_child(this._compactOsdIcon);
+        this._compactRow.add_child(this._compactOsdBar);
+        this._compactRow.add_child(this._compactOsdLabel);
+        this._compactRow.add_child(this._compactToastIcon);
+        this._compactRow.add_child(this._compactToastLabel);
+        this._compactRow.add_child(this._compactToastSub);
+        this._compactRow.add_child(this._compactRecDot);
+        this._compactRow.add_child(this._compactNotifIcon);
+        this._compactRow.add_child(this._compactNotifLabel);
+        this._compactRow.add_child(this._idleLens);
+        this._compactRow.add_child(this._compactSpacer);
+        this._compactRow.add_child(this._idleWaveBox);
+        this._compactRow.add_child(this._idleCenterWaveBox);
+        this._compactRow.add_child(this._compactArt);
+        this._mediaSpacer = new St.Widget({x_expand: true, visible: false});
+        this._compactRow.add_child(this._mediaSpacer);
+        this._compactRow.add_child(this._compactTitle);
+        this._compactRow.add_child(this._compactClock);
+        this._compactRow.add_child(this._compactTimer);
+        this._compactRow.add_child(this._compactRecLabel);
+        this._compactRow.add_child(this._compactWaveBox);
+        this._compactRow.add_child(this._privacyMicDot);
+        this._compactRow.add_child(this._privacyCamDot);
+        this._compactRow.add_child(this._compactNotifDot);
+
+        this._compactTrigger = new St.Button({
+            style_class: 'ilot-compact-trigger',
+            reactive: true,
+            track_hover: true,
+            can_focus: true,
+            x_expand: true,
+            y_align: Clutter.ActorAlign.CENTER,
+            height: this._getCompactHeight(),
+            child: this._compactRow,
+        });
+        this._signals.push([
+            this._compactTrigger,
+            this._compactTrigger.connect('clicked', () => {
+                this._pickView();
+                this._setExpanded(true);
+            }),
+        ]);
+        this._capsule.add_child(this._compactTrigger);
+
+        this._signals.push([
+            this._capsule,
+            this._capsule.connect('button-press-event', (_a, event) => {
+                if (event.get_button() !== 3) return Clutter.EVENT_PROPAGATE;
+                this._setExpanded(true);
+                this._setActiveTab('calendar');
+                return Clutter.EVENT_STOP;
+            }),
+        ]);
+
+        // Support glisser-déposer (Nautilus URIs) vers l'étagère de fichiers
+        this._capsule._delegate = {
+            handleDragOver: (_source, actor, _x, _y, _time) => {
+                if (!this._getBool('enable-shelf', DEFAULT_ENABLE_SHELF))
+                    return DND.DragMotionResult.NO_DROP;
+                const uris = this._extractUrisFromDrop(_source, actor);
+                if (uris.length > 0) {
+                    this._capsule.add_style_class_name('ilot-capsule-drop');
+                    return DND.DragMotionResult.COPY_DROP;
+                }
+                return DND.DragMotionResult.NO_DROP;
+            },
+            acceptDrop: (source, actor, _x, _y, _time) => {
+                this._capsule.remove_style_class_name('ilot-capsule-drop');
+                if (!this._getBool('enable-shelf', DEFAULT_ENABLE_SHELF))
+                    return false;
+                const uris = this._extractUrisFromDrop(source, actor);
+                if (uris.length === 0) return false;
+                for (const uri of uris)
+                    this._addShelfItem(uri);
+                this._setActiveTab('shelf');
+                this._setExpanded(true);
+                return true;
+            },
+        };
+
+        // Molette de souris sur l'îlot pour régler le volume système (wpctl)
+        this._signals.push([
+            this._capsule,
+            this._capsule.connect('scroll-event', (_actor, event) => {
+                const side = event.get_scroll_direction();
+                if (this._getBool('swipe-tracks', true) && this._mprisBusName &&
+                    (side === Clutter.ScrollDirection.LEFT || side === Clutter.ScrollDirection.RIGHT)) {
+                    const now = GLib.get_monotonic_time();
+                    if (now - (this._lastSwipe || 0) > 600000) {
+                        this._lastSwipe = now;
+                        Gio.DBus.session.call(this._mprisBusName, '/org/mpris/MediaPlayer2',
+                            'org.mpris.MediaPlayer2.Player',
+                            side === Clutter.ScrollDirection.LEFT ? 'Next' : 'Previous',
+                            null, null, Gio.DBusCallFlags.NONE, -1, null, null);
+                    }
+                    return Clutter.EVENT_STOP;
+                }
+                if (!this._getBool('enable-osd', DEFAULT_ENABLE_OSD))
+                    return Clutter.EVENT_PROPAGATE;
+                const dir = event.get_scroll_direction();
+                if (dir === Clutter.ScrollDirection.UP) {
+                    this._adjustVolume(true);
+                    return Clutter.EVENT_STOP;
+                }
+                if (dir === Clutter.ScrollDirection.DOWN) {
+                    this._adjustVolume(false);
+                    return Clutter.EVENT_STOP;
+                }
+                return Clutter.EVENT_PROPAGATE;
+            }),
+        ]);
+
+        // ── Contenu déplié pur Apple — ZERO barre d'onglets en haut ─────
+        this._drawer = new St.BoxLayout({
+            orientation: Clutter.Orientation.VERTICAL,
+            style_class: 'ilot-drawer',
+            x_expand: true,
+            reactive: true,
+            visible: false,
+            opacity: 0,
+        });
+        this._capsule.add_child(this._drawer);
+
+        this._views = {};
+        if (ENABLED_TABS.includes('media')) {
+            this._views.media = this._buildMediaView();
+            this._drawer.add_child(this._views.media);
+        }
+        if (ENABLED_TABS.includes('timer')) {
+            this._views.timer = this._buildTimerView();
+            this._drawer.add_child(this._views.timer);
+        }
+        this._views.notification = this._buildNotifView();
+        this._drawer.add_child(this._views.notification);
+        this._views.shelf = this._buildShelfView();
+        this._drawer.add_child(this._views.shelf);
+        this._views.calendar = this._buildCalendarView();
+        this._drawer.add_child(this._views.calendar);
+
+        // Ouverture au survol via notify::hover
+        this._signals.push([
+            this._capsule,
+            this._capsule.connect('notify::hover', () => {
+                if (this._capsule.hover && !this._expanded && this._getBool('expand-on-hover', DEFAULT_EXPAND_ON_HOVER)) {
+                    this._clearHoverTimer();
+                    const delay = this._getInt('hover-delay-ms', DEFAULT_HOVER_DELAY_MS);
+                    if (delay <= 0) {
+                        { this._pickView(); this._setExpanded(true); }
+                    } else {
+                        this._hoverTimerId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, delay, () => {
+                            this._hoverTimerId = null;
+                            if (this._capsule?.hover && !this._expanded)
+                                { this._pickView(); this._setExpanded(true); }
+                            return GLib.SOURCE_REMOVE;
+                        });
+                    }
+                } else if (!this._capsule.hover && !this._expanded) {
+                    this._clearHoverTimer();
+                }
+            }),
+        ]);
+    }
+
+    _clearHoverTimer() {
+        if (this._hoverTimerId) {
+            GLib.Source.remove(this._hoverTimerId);
+            this._hoverTimerId = null;
+        }
+    }
+
+    _stopPointerWatch() {
+        if (this._pointerWatchId) {
+            GLib.Source.remove(this._pointerWatchId);
+            this._pointerWatchId = null;
+        }
+        this._outsideTicks = 0;
+    }
+
+    _startPointerWatch() {
+        this._stopPointerWatch();
+        this._pointerWatchId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 120, () => {
+            if (!this._expanded || !this._capsule) {
+                this._pointerWatchId = null;
+                return GLib.SOURCE_REMOVE;
+            }
+            try {
+                const [px, py] = global.get_pointer();
+                const [ax, ay] = this._capsule.get_transformed_position();
+                const [aw, ah] = this._capsule.get_transformed_size();
+                const inside =
+                    px >= ax - 14 &&
+                    px <= ax + aw + 14 &&
+                    py >= ay - 10 &&
+                    py <= ay + ah + 14;
+                if (inside) {
+                    this._outsideTicks = 0;
+                } else {
+                    this._outsideTicks += 1;
+                    const autoSec = this._getInt('auto-collapse-sec', DEFAULT_AUTO_COLLAPSE_SEC);
+                    const waitMs = autoSec > 0 ? autoSec * 1000 : 280;
+                    const neededTicks = Math.max(2, Math.round(waitMs / 120));
+                    if (this._outsideTicks >= neededTicks) {
+                        this._pointerWatchId = null;
+                        this._setExpanded(false);
+                        return GLib.SOURCE_REMOVE;
+                    }
+                }
+            } catch (_e) {
+                // Continue safely
+            }
+            return GLib.SOURCE_CONTINUE;
+        });
+    }
+
+    _buildMediaView() {
+        const view = new St.BoxLayout({
+            orientation: Clutter.Orientation.VERTICAL,
+            style_class: 'ilot-view',
+            x_expand: true,
+        });
+
+        // Ligne 1 : pochette 52px · titre/artiste · onde audio 6 barres centrée
+        const topRow = new St.BoxLayout({
+            orientation: Clutter.Orientation.HORIZONTAL,
+            style_class: 'ilot-media-top',
+            x_expand: true,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+
+        this._albumArt = new St.Bin({
+            style_class: 'ilot-album-art',
+            y_align: Clutter.ActorAlign.CENTER,
+            child: new St.Icon({
+                icon_name: 'audio-x-generic-symbolic',
+                icon_size: 26,
+                style_class: 'ilot-album-icon',
+            }),
+        });
+
+        const metaBox = new St.BoxLayout({
+            orientation: Clutter.Orientation.VERTICAL,
+            x_expand: true,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        this._mediaTitle = new St.Label({
+            text: 'Aucun média',
+            style_class: 'ilot-track-title',
+        });
+        this._mediaTitle.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+        this._mediaArtist = new St.Label({
+            text: 'Lancez Spotify, Firefox ou VLC',
+            style_class: 'ilot-track-artist',
+        });
+        this._mediaArtist.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+        metaBox.add_child(this._mediaTitle);
+        metaBox.add_child(this._mediaArtist);
+
+        const largeWave = this._buildWaveform(true);
+        this._waveBars = largeWave.bars;
+
+        topRow.add_child(this._albumArt);
+        topRow.add_child(metaBox);
+        topRow.add_child(largeWave.box);
+        view.add_child(topRow);
+
+        // Ligne 2 : temps écoulé · barre pilule 6 px sans curseur (Cairo pur) · temps restant négatif
+        const progRow = new St.BoxLayout({
+            orientation: Clutter.Orientation.HORIZONTAL,
+            style_class: 'ilot-progress-row',
+            x_expand: true,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        this._elapsedLabel = new St.Label({
+            text: '0:00',
+            style_class: 'ilot-time-label',
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        this._elapsedLabel.clutter_text.ellipsize = Pango.EllipsizeMode.NONE;
+
+        this._progressBar = new St.DrawingArea({
+            style_class: 'ilot-progress-area',
+            x_expand: true,
+            y_align: Clutter.ActorAlign.CENTER,
+            height: 14,
+            reactive: true,
+        });
+        this._signals.push([
+            this._progressBar,
+            this._progressBar.connect('button-press-event', (area, event) => {
+                if (this._trackLengthUs <= 0) return Clutter.EVENT_PROPAGATE;
+                try {
+                    const [ex] = event.get_coords();
+                    const [ax] = area.get_transformed_position();
+                    const [aw] = area.get_transformed_size();
+                    if (aw > 0) {
+                        const ratio = Math.max(0, Math.min(1, (ex - ax) / aw));
+                        this._seekToRatio(ratio);
+                        return Clutter.EVENT_STOP;
+                    }
+                } catch (_e) {
+                    // Ignore
+                }
+                return Clutter.EVENT_PROPAGATE;
+            }),
+        ]);
+        this._progressBar.connect('repaint', area => {
+            const cr = area.get_context();
+            const [w, h] = area.get_surface_size();
+            const barH = 6;
+            const r = barH / 2;
+            const cy = h / 2;
+            const ratio = Math.max(0, Math.min(1, this._progressRatio || 0));
+            const fillW = Math.round(w * ratio);
+
+            // Piste translucide arrondie (style Apple Music Dynamic Island)
+            cr.setLineCap(1);
+            cr.setLineWidth(barH);
+            cr.setSourceRGBA(1, 1, 1, 0.22);
+            cr.moveTo(r, cy);
+            cr.lineTo(Math.max(r, w - r), cy);
+            cr.stroke();
+
+            // Remplissage teinté subtilement par la pochette si activé
+            if (fillW > barH) {
+                const adaptive = this._albumRgb && this._getBool('enable-adaptive-color', DEFAULT_ADAPTIVE_COLOR);
+                if (adaptive)
+                    cr.setSourceRGBA(this._albumRgb[0], this._albumRgb[1], this._albumRgb[2], 0.96);
+                else
+                    cr.setSourceRGBA(0.90, 0.90, 0.92, 0.96);
+                cr.moveTo(r, cy);
+                cr.lineTo(Math.min(w - r, Math.max(r, fillW - r)), cy);
+                cr.stroke();
+            }
+            cr.$dispose();
+        });
+
+        this._remainingLabel = new St.Label({
+            text: '-0:00',
+            style_class: 'ilot-time-label',
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        this._remainingLabel.clutter_text.ellipsize = Pango.EllipsizeMode.NONE;
+
+        progRow.add_child(this._elapsedLabel);
+        progRow.add_child(this._progressBar);
+        progRow.add_child(this._remainingLabel);
+        view.add_child(progRow);
+
+        // Ligne 3 : fermeture discrète · commandes blanches pures · bascule minuteur (miroir de l'icône AirPlay)
+        const bottomRow = new St.BoxLayout({
+            orientation: Clutter.Orientation.HORIZONTAL,
+            style_class: 'ilot-bottom-row',
+            x_expand: true,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+
+        const leftSpacer = new St.Widget({ x_expand: true });
+
+        const transportCenter = new St.BoxLayout({
+            orientation: Clutter.Orientation.HORIZONTAL,
+            style_class: 'ilot-transport-center',
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+
+        const prevBtn = this._makeIconButton('media-skip-backward-symbolic', 26, 'ilot-transport-btn', () => {
+            this._outsideTicks = 0;
+            this._sendMprisCommand('Previous');
+        });
+        this._playIcon = new St.Icon({
+            icon_name: 'media-playback-start-symbolic',
+            icon_size: 34,
+        });
+        const playBtn = new St.Button({
+            style_class: 'ilot-play-glyph-btn',
+            reactive: true,
+            track_hover: true,
+            can_focus: true,
+            child: this._playIcon,
+        });
+        this._signals.push([
+            playBtn,
+            playBtn.connect('clicked', () => {
+                this._outsideTicks = 0;
+                this._sendMprisCommand('PlayPause');
+            }),
+        ]);
+        const nextBtn = this._makeIconButton('media-skip-forward-symbolic', 26, 'ilot-transport-btn', () => {
+            this._outsideTicks = 0;
+            this._sendMprisCommand('Next');
+        });
+
+        transportCenter.add_child(prevBtn);
+        transportCenter.add_child(playBtn);
+        transportCenter.add_child(nextBtn);
+
+        const rightSpacer = new St.Widget({ x_expand: true });
+
+        bottomRow.add_child(leftSpacer);
+        bottomRow.add_child(transportCenter);
+        bottomRow.add_child(rightSpacer);
+        view.add_child(bottomRow);
+
+        return view;
+    }
+
+    _buildTimerView() {
+        const view = new St.BoxLayout({
+            orientation: Clutter.Orientation.VERTICAL,
+            style_class: 'ilot-view',
+            x_expand: true,
+        });
+
+        const mainRow = new St.BoxLayout({
+            orientation: Clutter.Orientation.HORIZONTAL,
+            style_class: 'ilot-timer-main',
+            x_expand: true,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+
+        this._timerRing = new St.DrawingArea({
+            width: 52,
+            height: 52,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        this._timerRing.connect('repaint', area => {
+            const cr = area.get_context();
+            const [w, h] = area.get_surface_size();
+            const cx = w / 2;
+            const cy = h / 2;
+            const r = Math.min(cx, cy) - 4;
+            cr.setLineWidth(4);
+            cr.setSourceRGBA(1, 1, 1, 0.14);
+            cr.arc(cx, cy, r, 0, Math.PI * 2);
+            cr.stroke();
+
+            const ratio = this._timerDurationSec > 0
+                ? Math.max(0, Math.min(1, this._timerRemainingSec / this._timerDurationSec))
+                : 0;
+            if (ratio > 0) {
+                cr.setLineCap(1);
+                cr.setSourceRGBA(1.0, 0.624, 0.039, 1);
+                cr.arc(cx, cy, r, -Math.PI / 2, -Math.PI / 2 + ratio * Math.PI * 2);
+                cr.stroke();
+            }
+            cr.$dispose();
+        });
+
+        const textCol = new St.BoxLayout({
+            orientation: Clutter.Orientation.VERTICAL,
+            x_expand: true,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        this._timerDigits = new St.Label({
+            text: this._formatSeconds(this._timerRemainingSec),
+            style_class: 'ilot-timer-digits',
+        });
+        const pomoRow = new St.BoxLayout({
+            orientation: Clutter.Orientation.HORIZONTAL,
+            style_class: 'ilot-pomo-row',
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        this._timerSub = new St.Label({
+            text: 'Prêt',
+            style_class: 'ilot-timer-sub',
+        });
+        this._pomoDots = [];
+        for (let i = 0; i < 4; i++) {
+            const dot = new St.Widget({
+                style_class: i === 0 ? 'ilot-pomo-dot ilot-pomo-dot-active' : 'ilot-pomo-dot',
+                y_align: Clutter.ActorAlign.CENTER,
+            });
+            this._pomoDots.push(dot);
+            pomoRow.add_child(dot);
+        }
+        pomoRow.add_child(this._timerSub);
+        textCol.add_child(this._timerDigits);
+        textCol.add_child(pomoRow);
+
+        this._timerPlayIcon = new St.Icon({
+            icon_name: 'media-playback-start-symbolic',
+            icon_size: 16,
+        });
+        const toggleBtn = new St.Button({
+            style_class: 'ilot-amber-btn',
+            reactive: true,
+            track_hover: true,
+            can_focus: true,
+            child: this._timerPlayIcon,
+        });
+        this._signals.push([
+            toggleBtn,
+            toggleBtn.connect('clicked', () => {
+                this._outsideTicks = 0;
+                this._toggleTimer();
+            }),
+        ]);
+
+        const resetBtn = this._makeIconButton('view-refresh-symbolic', 15, 'ilot-sub-circle-btn', () => {
+            this._outsideTicks = 0;
+            this._resetTimer();
+        });
+
+        mainRow.add_child(this._timerRing);
+        mainRow.add_child(textCol);
+        mainRow.add_child(toggleBtn);
+        mainRow.add_child(resetBtn);
+        view.add_child(mainRow);
+
+        const bottomRow = new St.BoxLayout({
+            orientation: Clutter.Orientation.HORIZONTAL,
+            style_class: 'ilot-bottom-row',
+            x_expand: true,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+
+        const closeBtn = this._makeIconButton('window-close-symbolic', 13, 'ilot-subtle-btn', () => {
+            this._setExpanded(false);
+        });
+
+        const leftSpacer = new St.Widget({ x_expand: true });
+
+        const presetsRow = new St.BoxLayout({
+            orientation: Clutter.Orientation.HORIZONTAL,
+            style_class: 'ilot-presets-row',
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        this._presetButtons = {};
+        for (const p of [
+            { label: '1 min', sec: 60 },
+            { label: '5 min', sec: 300 },
+            { label: '15 min', sec: 900 },
+            { label: '25 min', sec: 1500 },
+        ]) {
+            const pBtn = new St.Button({
+                label: p.label,
+                style_class: 'ilot-preset-btn',
+                reactive: true,
+                track_hover: true,
+                can_focus: true,
+            });
+            this._signals.push([
+                pBtn,
+                pBtn.connect('clicked', () => {
+                    this._outsideTicks = 0;
+                    this._startTimerPreset(p.sec);
+                }),
+            ]);
+            this._presetButtons[p.sec] = pBtn;
+            presetsRow.add_child(pBtn);
+        }
+
+        const rightSpacer = new St.Widget({ x_expand: true });
+
+        const pomoToggleBtn = new St.Button({
+            label: 'Focus 25m',
+            style_class: 'ilot-preset-btn',
+            reactive: true,
+            track_hover: true,
+            can_focus: true,
+        });
+        this._pomoToggleBtn = pomoToggleBtn;
+        this._signals.push([
+            pomoToggleBtn,
+            pomoToggleBtn.connect('clicked', () => {
+                this._outsideTicks = 0;
+                this._togglePomodoroMode();
+            }),
+        ]);
+
+        const toMediaBtn = ENABLED_TABS.includes('media')
+            ? this._makeIconButton('audio-x-generic-symbolic', 15, 'ilot-switch-btn', () => {
+                this._outsideTicks = 0;
+                this._setActiveTab('media');
+            })
+            : new St.Widget({ width: 30 });
+
+        bottomRow.add_child(closeBtn);
+        bottomRow.add_child(leftSpacer);
+        bottomRow.add_child(presetsRow);
+        bottomRow.add_child(pomoToggleBtn);
+        bottomRow.add_child(rightSpacer);
+        bottomRow.add_child(toMediaBtn);
+        view.add_child(bottomRow);
+
+        this._syncPresetHighlight();
+        return view;
+    }
+
+    _buildNotifView() {
+        const view = new St.BoxLayout({
+            orientation: Clutter.Orientation.VERTICAL,
+            style_class: 'ilot-view',
+            x_expand: true,
+        });
+
+        const topRow = new St.BoxLayout({
+            orientation: Clutter.Orientation.HORIZONTAL,
+            style_class: 'ilot-notif-top',
+            x_expand: true,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+
+        const iconBox = new St.Bin({
+            style_class: 'ilot-notif-icon-box',
+            y_align: Clutter.ActorAlign.CENTER,
+            child: new St.Icon({
+                icon_name: 'preferences-system-notifications-symbolic',
+                icon_size: 21,
+                style_class: 'ilot-notif-icon',
+            }),
+        });
+
+        const textCol = new St.BoxLayout({
+            orientation: Clutter.Orientation.VERTICAL,
+            x_expand: true,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+
+        const headerRow = new St.BoxLayout({
+            orientation: Clutter.Orientation.HORIZONTAL,
+            style_class: 'ilot-notif-header-row',
+            x_expand: true,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        this._notifAppLabel = new St.Label({
+            text: 'Notification',
+            style_class: 'ilot-notif-app',
+            x_expand: true,
+        });
+        this._notifAppLabel.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+        this._notifCountLabel = new St.Label({
+            text: '0 / 0',
+            style_class: 'ilot-notif-count',
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        headerRow.add_child(this._notifAppLabel);
+        headerRow.add_child(this._notifCountLabel);
+
+        this._notifTitleLabel = new St.Label({
+            text: 'Aucune notification',
+            style_class: 'ilot-notif-title',
+        });
+        this._notifTitleLabel.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+
+        this._notifBodyLabel = new St.Label({
+            text: '',
+            style_class: 'ilot-notif-body',
+        });
+        this._notifBodyLabel.clutter_text.line_wrap = true;
+        this._notifBodyLabel.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+
+        textCol.add_child(headerRow);
+        textCol.add_child(this._notifTitleLabel);
+        textCol.add_child(this._notifBodyLabel);
+
+        topRow.add_child(iconBox);
+        topRow.add_child(textCol);
+        view.add_child(topRow);
+
+        const bottomRow = new St.BoxLayout({
+            orientation: Clutter.Orientation.HORIZONTAL,
+            style_class: 'ilot-bottom-row',
+            x_expand: true,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+
+        const closeBtn = this._makeIconButton('window-close-symbolic', 13, 'ilot-subtle-btn', () => {
+            this._setExpanded(false);
+        });
+
+        const prevNotifBtn = this._makeIconButton('go-previous-symbolic', 13, 'ilot-mini-btn', () => {
+            this._outsideTicks = 0;
+            this._stepNotif(-1);
+        });
+        const nextNotifBtn = this._makeIconButton('go-next-symbolic', 13, 'ilot-mini-btn', () => {
+            this._outsideTicks = 0;
+            this._stepNotif(1);
+        });
+
+        const leftSpacer = new St.Widget({ x_expand: true });
+
+        const openNotifBtn = new St.Button({
+            label: 'Ouvrir',
+            style_class: 'ilot-preset-btn',
+            reactive: true,
+            track_hover: true,
+            can_focus: true,
+        });
+        this._signals.push([
+            openNotifBtn,
+            openNotifBtn.connect('clicked', () => {
+                this._outsideTicks = 0;
+                this._openCurrentNotification();
+            }),
+        ]);
+
+        const clearBtn = new St.Button({
+            label: 'Effacer',
+            style_class: 'ilot-preset-btn',
+            reactive: true,
+            track_hover: true,
+            can_focus: true,
+        });
+        this._signals.push([
+            clearBtn,
+            clearBtn.connect('clicked', () => {
+                this._outsideTicks = 0;
+                this._clearNotification();
+            }),
+        ]);
+
+        const rightSpacer = new St.Widget({ x_expand: true });
+
+        const toMediaBtn = ENABLED_TABS.includes('media')
+            ? this._makeIconButton('audio-x-generic-symbolic', 15, 'ilot-switch-btn', () => {
+                this._outsideTicks = 0;
+                this._notifUnread = false;
+                this._setActiveTab('media');
+            })
+            : new St.Widget({ width: 30 });
+
+        bottomRow.add_child(closeBtn);
+        bottomRow.add_child(prevNotifBtn);
+        bottomRow.add_child(nextNotifBtn);
+        bottomRow.add_child(leftSpacer);
+        bottomRow.add_child(openNotifBtn);
+        bottomRow.add_child(clearBtn);
+        bottomRow.add_child(rightSpacer);
+        bottomRow.add_child(toMediaBtn);
+        view.add_child(bottomRow);
+
+        return view;
+    }
+
+    _buildShelfView() {
+        const view = new St.BoxLayout({
+            orientation: Clutter.Orientation.VERTICAL,
+            style_class: 'ilot-view',
+            x_expand: true,
+        });
+
+        this._shelfList = new St.BoxLayout({
+            orientation: Clutter.Orientation.VERTICAL,
+            style_class: 'ilot-shelf-list',
+            x_expand: true,
+        });
+        view.add_child(this._shelfList);
+
+        const bottomRow = new St.BoxLayout({
+            orientation: Clutter.Orientation.HORIZONTAL,
+            style_class: 'ilot-bottom-row',
+            x_expand: true,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+
+        const closeBtn = this._makeIconButton('window-close-symbolic', 13, 'ilot-subtle-btn', () => {
+            this._setExpanded(false);
+        });
+        const leftSpacer = new St.Widget({ x_expand: true });
+
+        const pasteBtn = new St.Button({
+            label: 'Coller',
+            style_class: 'ilot-preset-btn',
+            reactive: true,
+            track_hover: true,
+            can_focus: true,
+        });
+        this._signals.push([
+            pasteBtn,
+            pasteBtn.connect('clicked', () => {
+                this._outsideTicks = 0;
+                this._pasteToShelf();
+            }),
+        ]);
+
+        const clearShelfBtn = new St.Button({
+            label: 'Vider',
+            style_class: 'ilot-preset-btn',
+            reactive: true,
+            track_hover: true,
+            can_focus: true,
+        });
+        this._signals.push([
+            clearShelfBtn,
+            clearShelfBtn.connect('clicked', () => {
+                this._outsideTicks = 0;
+                this._shelfItems = [];
+                this._saveShelf();
+                this._renderShelf();
+            }),
+        ]);
+
+        const rightSpacer = new St.Widget({ x_expand: true });
+        const toMediaBtn = this._makeIconButton('audio-x-generic-symbolic', 15, 'ilot-switch-btn', () => {
+            this._outsideTicks = 0;
+            this._setActiveTab('media');
+        });
+
+        bottomRow.add_child(closeBtn);
+        bottomRow.add_child(leftSpacer);
+        bottomRow.add_child(pasteBtn);
+        bottomRow.add_child(clearShelfBtn);
+        bottomRow.add_child(rightSpacer);
+        bottomRow.add_child(toMediaBtn);
+        view.add_child(bottomRow);
+
+        this._renderShelf();
+        return view;
+    }
+
+    _buildCalendarView() {
+        const view = new St.BoxLayout({
+            orientation: Clutter.Orientation.VERTICAL,
+            style_class: 'ilot-view',
+            x_expand: true,
+        });
+
+        this._calTimeLabel = new St.Label({
+            text: this._formatNow(),
+            style_class: 'ilot-cal-time',
+        });
+        this._calDateLabel = new St.Label({
+            text: this._formatFrenchDate(),
+            style_class: 'ilot-cal-date',
+        });
+        view.add_child(this._calTimeLabel);
+        view.add_child(this._calDateLabel);
+
+        const actionsRow = new St.BoxLayout({
+            orientation: Clutter.Orientation.HORIZONTAL,
+            style_class: 'ilot-actions-row',
+            x_expand: true,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+
+        const calBtn = new St.Button({
+            label: 'Ouvrir l’agenda GNOME',
+            style_class: 'ilot-preset-btn',
+            reactive: true,
+            track_hover: true,
+            can_focus: true,
+        });
+        this._signals.push([
+            calBtn,
+            calBtn.connect('clicked', () => {
+                this._outsideTicks = 0;
+                try {
+                    if (typeof Main.panel.toggleCalendar === 'function')
+                        Main.panel.toggleCalendar();
+                    else
+                        Main.panel.statusArea?.dateMenu?.menu?.toggle?.();
+                } catch (_e) {
+                    // Ignore
+                }
+            }),
+        ]);
+
+        const micBtn = new St.Button({
+            label: 'Micro',
+            style_class: 'ilot-preset-btn',
+            reactive: true,
+            track_hover: true,
+            can_focus: true,
+        });
+        this._signals.push([
+            micBtn,
+            micBtn.connect('clicked', () => {
+                this._outsideTicks = 0;
+                this._toggleMicMute();
+            }),
+        ]);
+
+        const stopRecBtn = new St.Button({
+            label: 'Stop capture',
+            style_class: 'ilot-preset-btn',
+            reactive: true,
+            track_hover: true,
+            can_focus: true,
+            visible: false,
+        });
+        this._stopRecBtn = stopRecBtn;
+        this._signals.push([
+            stopRecBtn,
+            stopRecBtn.connect('clicked', () => {
+                this._outsideTicks = 0;
+                this._stopScreencast();
+            }),
+        ]);
+
+        actionsRow.add_child(calBtn);
+        actionsRow.add_child(micBtn);
+        actionsRow.add_child(stopRecBtn);
+        view.add_child(actionsRow);
+
+        const bottomRow = new St.BoxLayout({
+            orientation: Clutter.Orientation.HORIZONTAL,
+            style_class: 'ilot-bottom-row',
+            x_expand: true,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        const closeBtn = this._makeIconButton('window-close-symbolic', 13, 'ilot-subtle-btn', () => {
+            this._setExpanded(false);
+        });
+        const leftSpacer = new St.Widget({ x_expand: true });
+        const shelfBtn = this._makeIconButton('folder-download-symbolic', 14, 'ilot-switch-btn', () => {
+            this._outsideTicks = 0;
+            this._setActiveTab('shelf');
+        });
+        const toMediaBtn = this._makeIconButton('audio-x-generic-symbolic', 15, 'ilot-switch-btn', () => {
+            this._outsideTicks = 0;
+            this._setActiveTab('media');
+        });
+        bottomRow.add_child(closeBtn);
+        bottomRow.add_child(leftSpacer);
+        bottomRow.add_child(this._makeIconButton('alarm-symbolic', 15, 'ilot-switch-btn', () => {
+            this._outsideTicks = 0;
+            this._setActiveTab('timer');
+        }));
+        bottomRow.add_child(shelfBtn);
+        bottomRow.add_child(toMediaBtn);
+        view.add_child(bottomRow);
+
+        return view;
+    }
+
+    _syncPresetHighlight() {
+        if (!this._presetButtons) return;
+        for (const [secStr, btn] of Object.entries(this._presetButtons)) {
+            if (Number(secStr) === this._timerDurationSec)
+                btn.add_style_class_name('ilot-preset-btn-active');
+            else
+                btn.remove_style_class_name('ilot-preset-btn-active');
+        }
+    }
+
+    _makeIconButton(iconName, iconSize, styleClass, onClick) {
+        const btn = new St.Button({
+            style_class: styleClass,
+            reactive: true,
+            track_hover: true,
+            can_focus: true,
+            child: new St.Icon({
+                icon_name: iconName,
+                icon_size: iconSize,
+            }),
+        });
+        this._signals.push([btn, btn.connect('clicked', onClick)]);
+        return btn;
+    }
+
+    _setActiveTab(tabId) {
+        this._activeTab = tabId;
+        for (const [id, view] of Object.entries(this._views)) {
+            if (id === tabId) view.show();
+            else view.hide();
+        }
+        if (tabId === 'media') {
+            this._discoverMprisPlayer();
+            if (this._progressBar) this._progressBar.queue_repaint();
+        }
+        if (tabId === 'timer' && this._timerRing) this._timerRing.queue_repaint();
+        if (tabId === 'shelf') this._renderShelf();
+        if (tabId === 'calendar') {
+            if (this._calTimeLabel) this._calTimeLabel.set_text(this._formatNow());
+            if (this._calDateLabel) this._calDateLabel.set_text(this._formatFrenchDate());
+            if (this._stopRecBtn) this._stopRecBtn.visible = this._screencastActive;
+        }
+    }
+
+    _isNative() {
+        return this._getBool('native-mode', true);
+    }
+
+    // Barre noire en mode intégré, style d'origine sinon (et à la désactivation)
+    _syncPanel(on = this._isNative() && !Main.sessionMode.isLocked) {
+        if (on && this._panelStyle === undefined) {
+            this._panelStyle = Main.panel.get_style();
+            Main.panel.set_style(`background-color: ${this._getString('bar-color', '#000000')};`);
+        } else if (!on && this._panelStyle !== undefined) {
+            Main.panel.set_style(this._panelStyle);
+            this._panelStyle = undefined;
+        }
+    }
+
+    _getCompactHeight() {
+        const bar = Main.layoutManager.panelBox?.height || 0;
+        if (this._isNative() && bar >= 24) return bar;
+        const desired = this._getInt('compact-height', DEFAULT_HEIGHT);
+        const panelH = Main.layoutManager.panelBox?.height || 0;
+        if (panelH >= 24) {
+            return IS_NOTCH_MODE
+                ? Math.min(desired, panelH)
+                : Math.min(desired, Math.max(22, panelH - 4));
+        }
+        return desired;
+    }
+
+    _syncCompactContent() {
+        this._mediaSpacer?.hide();
+        if (!this._compactTrigger || !this._capsule) return;
+        const compactWidth = this._getInt('compact-width', DEFAULT_WIDTH);
+        const compactHeight = this._getCompactHeight();
+        this._compactTrigger.set_height(compactHeight);
+        this._compactRow.set_height(compactHeight);
+
+        if (compactWidth < 96) {
+            this._capsule.add_style_class_name('ilot-capsule-narrow');
+            this._compactClock.add_style_class_name('ilot-compact-clock-narrow');
+        } else {
+            this._capsule.remove_style_class_name('ilot-capsule-narrow');
+            this._compactClock.remove_style_class_name('ilot-compact-clock-narrow');
+        }
+
+        if (this._expanded) {
+            this._compactTrigger.hide();
+            return;
+        }
+        this._compactTrigger.show();
+
+        const hasMedia = this._mprisBusName !== null && this._trackTitle !== '';
+        const idleMode = this._getString('idle-content', DEFAULT_IDLE_CONTENT);
+        const mediaInd = this._getString('media-indicator', DEFAULT_MEDIA_INDICATOR);
+        const showTitle = this._getBool('compact-show-title', DEFAULT_COMPACT_SHOW_TITLE);
+        const showPrivacy = this._getBool('enable-privacy-bt', DEFAULT_PRIVACY_BT);
+
+        this._compactOsdIcon.hide();
+        this._compactOsdBar.hide();
+        this._compactOsdLabel.hide();
+        this._compactToastIcon.hide();
+        this._compactToastLabel.hide();
+        this._compactToastSub.hide();
+        this._compactRecDot.hide();
+        this._compactRecLabel.hide();
+        this._compactNotifIcon.hide();
+        this._compactNotifLabel.hide();
+        this._compactNotifDot.hide();
+        this._privacyMicDot.hide();
+        this._privacyCamDot.hide();
+        this._idleLens.hide();
+        this._compactSpacer.hide();
+        this._idleWaveBox.hide();
+        this._idleCenterWaveBox.hide();
+        this._compactArt.hide();
+        this._compactTitle.hide();
+        this._compactClock.hide();
+        this._compactTimer.hide();
+        this._compactWaveBox.hide();
+
+        if (this._osdActive) {
+            this._compactRow.x_align = Clutter.ActorAlign.FILL;
+            this._compactOsdIcon.icon_name = this._osdIcon;
+            this._compactOsdIcon.show();
+            this._compactOsdBar.show();
+            this._compactOsdBar.queue_repaint();
+            this._compactOsdLabel.set_text(Math.round(this._osdLevel * 100) + '%');
+            this._compactOsdLabel.show();
+        } else if (this._toastActive) {
+            this._compactRow.x_align = Clutter.ActorAlign.FILL;
+            this._compactToastIcon.icon_name = this._toastIcon;
+            this._compactToastIcon.style_class =
+                this._toastKind === 'warn'
+                    ? 'ilot-toast-icon-warn'
+                    : this._toastKind === 'charge'
+                        ? 'ilot-toast-icon'
+                        : 'ilot-toast-icon-bt';
+            this._compactToastIcon.show();
+            this._compactToastLabel.set_text(this._toastLabel);
+            this._compactToastLabel.show();
+            if (this._toastSub) {
+                this._compactToastSub.set_text(this._toastSub);
+                this._compactToastSub.show();
+            }
+        } else if (this._notifBannerActive && this._activeNotif) {
+            this._compactRow.x_align = Clutter.ActorAlign.FILL;
+            this._compactNotifIcon.show();
+            this._compactNotifLabel.set_text(this._activeNotif.title);
+            this._compactNotifLabel.show();
+            this._compactNotifDot.show();
+        } else if (this._screencastActive && this._getBool('enable-live-activities', DEFAULT_LIVE_ACTIVITIES) && !this._dualMedia(hasMedia)) {
+            this._compactRow.x_align = Clutter.ActorAlign.FILL;
+            this._compactRecDot.show();
+            this._compactSpacer.show();
+            this._compactRecLabel.set_text(this._formatSeconds(this._screencastSec));
+            this._compactRecLabel.show();
+        } else if (this._timerRunning && !this._dualMedia(hasMedia)) {
+            this._compactRow.x_align = Clutter.ActorAlign.CENTER;
+            this._compactTimer.set_text(this._formatSeconds(this._timerRemainingSec));
+            this._compactTimer.show();
+            if (this._notifUnread) this._compactNotifDot.show();
+        } else if (hasMedia && compactWidth >= 84) {
+            this._compactRow.x_align = Clutter.ActorAlign.FILL;
+            if (mediaInd !== 'minimal') this._compactArt.show();
+            if (showTitle && this._trackTitle && compactWidth >= 108) {
+                this._compactTitle.set_text(this._trackTitle);
+                this._compactTitle.show();
+            } else {
+                this._mediaSpacer.show();
+            }
+            if (mediaInd === 'equalizer') this._compactWaveBox.show();
+            if (this._notifUnread) this._compactNotifDot.show();
+        } else {
+            if (['date', 'battery'].includes(idleMode)) {
+                this._compactRow.x_align = Clutter.ActorAlign.CENTER;
+                this._compactClock.set_text(this._idleText(idleMode));
+                this._compactClock.show();
+                if (this._notifUnread) this._compactNotifDot.show();
+            } else if (idleMode === 'ambient') {
+                this._idleLens.show();
+                if (compactWidth >= 84) {
+                    this._compactRow.x_align = Clutter.ActorAlign.FILL;
+                    this._compactSpacer.show();
+                    if (this._notifUnread) this._compactNotifDot.show();
+                    else this._idleWaveBox.show();
+                } else {
+                    this._compactRow.x_align = Clutter.ActorAlign.CENTER;
+                    if (this._notifUnread) this._compactNotifDot.show();
+                }
+            } else if (idleMode === 'wave') {
+                this._compactRow.x_align = Clutter.ActorAlign.CENTER;
+                this._idleCenterWaveBox.show();
+                if (this._notifUnread) this._compactNotifDot.show();
+            } else if (idleMode === 'clock' && compactWidth >= 68) {
+                this._compactRow.x_align = Clutter.ActorAlign.CENTER;
+                this._compactClock.set_text(this._formatNow());
+                this._compactClock.show();
+                if (this._notifUnread) this._compactNotifDot.show();
+            } else if (idleMode === 'dot' || (idleMode === 'clock' && compactWidth < 68)) {
+                this._compactRow.x_align = Clutter.ActorAlign.CENTER;
+                this._idleLens.show();
+                if (this._notifUnread) this._compactNotifDot.show();
+            } else {
+                this._compactRow.x_align = Clutter.ActorAlign.CENTER;
+                if (this._notifUnread) this._compactNotifDot.show();
+            }
+        }
+
+        if (showPrivacy && !this._osdActive && !this._toastActive) {
+            if (this._micActive) this._privacyMicDot.show();
+            if (this._camActive) this._privacyCamDot.show();
+        }
+        this._syncBubble();
+    }
+
+    _getTargetGeometry(open) {
+        const monitor = this._monitor();
+        const compactWidth = this._getInt('compact-width', DEFAULT_WIDTH);
+        const expandedWidth = Math.max(360, this._getInt('expanded-width', DEFAULT_EXPANDED_WIDTH));
+        const hOffset = this._getInt('horizontal-offset', DEFAULT_HORIZONTAL_OFFSET);
+        const earSize = IS_NOTCH_MODE ? this._getInt('ear-size', EAR_SIZE) : 0;
+        const wideAlert = this._osdActive || this._toastActive || (this._notifBannerActive && this._activeNotif);
+        const alertWidth = wideAlert ? Math.max(compactWidth, 232) : compactWidth;
+        const capsuleWidth = open ? expandedWidth : alertWidth;
+        const totalWidth = capsuleWidth + earSize * 2;
+        const panelH = Main.layoutManager.panelBox?.height || 0;
+        let offsetY = IS_NOTCH_MODE ? 0 : TOP_OFFSET;
+        if (!IS_NOTCH_MODE && !open && panelH >= 24) {
+            const pillH = this._getCompactHeight();
+            offsetY = Math.max(0, Math.round((panelH - pillH) / 2));
+        }
+        const distance = this._getInt('top-distance', -1);
+        if (distance >= 0) offsetY = distance;
+        if (this._isNative()) offsetY = 0;
+        if (!monitor) return { capsuleWidth, x: hOffset, y: offsetY };
+        const x = monitor.x + Math.round((monitor.width - totalWidth) / 2) + hOffset;
+        const y = monitor.y + offsetY;
+        return { capsuleWidth, x, y };
+    }
+
+    _monitor() {
+        const index = this._getInt('monitor-index', -1);
+        return Main.layoutManager.monitors[index] ?? Main.layoutManager.primaryMonitor;
+    }
+
+    _isHidden() {
+        return (this._getBool('hide-fullscreen', true) && !!this._monitor()?.inFullscreen) ||
+            (this._getBool('hide-sharing', true) && this._sharing > 0);
+    }
+
+    _syncVisibility() {
+        if (this._root) this._root.visible = !this._isHidden();
+        if (this._isHidden()) this._bubble?.hide();
+    }
+
+    _watchScreen() {
+        this._sharing = 0;
+        this._signals.push([global.display,
+            global.display.connect('in-fullscreen-changed', () => this._syncVisibility())]);
+        const remote = global.backend.get_remote_access_controller?.();
+        if (!remote) return;
+        this._signals.push([remote, remote.connect('new-handle', (_c, handle) => {
+            if (handle.is_recording) return;
+            this._sharing++;
+            this._syncVisibility();
+            handle.connect('stopped', () => {
+                this._sharing = Math.max(0, this._sharing - 1);
+                this._syncVisibility();
+            });
+        })]);
+    }
+
+    _dualMedia(hasMedia) {
+        return hasMedia && this._getBool('enable-dual-activity', true);
+    }
+
+    // Quelle activité affiche la bulle à côté de la pilule ?
+    _secondActivity() {
+        if (this._expanded || this._osdActive || this._toastActive || this._notifBannerActive ||
+            !this._getBool('enable-dual-activity', true)) return null;
+        const hasMedia = this._mprisBusName !== null && this._trackTitle !== '';
+        const recording = this._screencastActive &&
+            this._getBool('enable-live-activities', DEFAULT_LIVE_ACTIVITIES);
+        if (hasMedia && recording) return 'record';
+        if (this._timerRunning && (hasMedia || recording)) return 'timer';
+        return null;
+    }
+
+    _syncBubble() {
+        if (!this._root || !this._capsule) return;
+        const kind = this._secondActivity();
+        if (!this._bubble) {
+            if (!kind) return;
+            this._ring = new St.DrawingArea({x_expand: true, y_expand: true});
+            this._ring.connect('repaint', area => {
+                const cr = area.get_context();
+                const [w, h] = area.get_surface_size();
+                const r = Math.min(w, h) * 0.28;
+                if (this._bubbleKind === 'record') {
+                    cr.setSourceRGBA(1, 0.27, 0.23, 1);
+                    cr.arc(w / 2, h / 2, r * 0.7, 0, 2 * Math.PI);
+                    cr.fill();
+                } else {
+                    const left = this._timerRemainingSec / Math.max(1, this._timerDurationSec);
+                    cr.setLineWidth(r * 0.36);
+                    cr.setSourceRGBA(1, 0.62, 0.04, 0.25);
+                    cr.arc(w / 2, h / 2, r, 0, 2 * Math.PI);
+                    cr.stroke();
+                    cr.setSourceRGBA(1, 0.62, 0.04, 1);
+                    cr.arc(w / 2, h / 2, r, -Math.PI / 2, -Math.PI / 2 + 2 * Math.PI * left);
+                    cr.stroke();
+                }
+                cr.$dispose();
+            });
+            this._bubble = new St.Button({style_class: 'ilot-bubble', child: this._ring, visible: false});
+            this._bubble.connect('clicked', () => {
+                if (this._bubbleKind !== 'timer') return;
+                this._setExpanded(true);
+                this._setActiveTab('timer');
+            });
+            Main.layoutManager.addTopChrome(this._bubble, {trackFullscreen: true});
+        }
+        if (!kind || this._isHidden()) {
+            this._bubble.hide();
+            return;
+        }
+        this._bubbleKind = kind;
+        const {capsuleWidth, x, y} = this._getTargetGeometry(false);
+        const gap = this._isNative() ? 3 : 0;
+        const size = this._getCompactHeight() - gap * 2;
+        this._bubble.set_size(size, size);
+        this._bubble.set_position(x + capsuleWidth + 8, y + gap);
+        this._bubble.show();
+        this._ring.queue_repaint();
+    }
+
+    // Remplace les icônes système par celles du dossier icons/
+    _modernizeIcons(actor) {
+        if (actor instanceof St.Icon) {
+            const swap = () => {
+                const name = actor.icon_name;
+                if (!name) return;
+                const file = Gio.File.new_for_path(`${this.path}/icons/${name}.svg`);
+                if (file.query_exists(null))
+                    actor.gicon = new Gio.FileIcon({file});
+            };
+            if (!actor._ilotHooked) {
+                actor._ilotHooked = true;
+                actor.connect('notify::icon-name', swap);
+            }
+            swap();
+        }
+        actor.get_children().forEach(child => this._modernizeIcons(child));
+    }
+
+    _reposition(animate) {
+        if (!this._root || !this._capsule) return;
+        this._modernizeIcons(this._root);
+        const radius = this._getInt('card-radius', 44);
+        const bottom = this._expanded ? Math.min(radius, 32) : 14;
+        this._capsule.set_style(this._isNative()
+            ? `border-radius: 0 0 ${bottom}px ${bottom}px; border: none;`
+            : this._expanded ? `border-radius: ${radius}px;` : null);
+        this._syncPanel();
+        this._syncVisibility();
+        this._syncBubble();
+        const { capsuleWidth, x, y } = this._getTargetGeometry(this._expanded);
+        this._capsule.remove_all_transitions();
+        this._root.remove_all_transitions();
+
+        if (animate) {
+            const duration = this._getInt('animation-duration', DEFAULT_DURATION_MS);
+            this._capsule.ease({
+                width: capsuleWidth,
+                duration,
+                mode: ANIM_MODE,
+                onComplete: () => {
+                    this._refreshInputRegion();
+                    if (this._progressBar) this._progressBar.queue_repaint();
+                },
+            });
+            this._root.ease({
+                x,
+                y,
+                duration,
+                mode: ANIM_MODE,
+            });
+        } else {
+            this._capsule.set_width(capsuleWidth);
+            this._root.set_position(x, y);
+            this._refreshInputRegion();
+            if (this._progressBar) this._progressBar.queue_repaint();
+        }
+    }
+
+    _pickView() {
+        const hasMedia = this._mprisBusName !== null && this._trackTitle !== '';
+        this._setActiveTab(this._timerRunning ? 'timer' : hasMedia ? 'media' : 'calendar');
+    }
+
+    _setExpanded(open) {
+        if (this._expanded === open) return;
+        this._expanded = open;
+        this._clearHoverTimer();
+        const duration = this._getInt('animation-duration', DEFAULT_DURATION_MS);
+
+        this._drawer.remove_all_transitions();
+
+        if (open) {
+            this._capsule.add_style_class_name('ilot-capsule-expanded');
+            this._compactTrigger.hide();
+            this._drawer.show();
+            this._drawer.reactive = true;
+            if (this._notifUnread && this._activeNotif && this._views.notification) {
+                this._updateNotifUi();
+                this._setActiveTab('notification');
+            } else {
+                this._discoverMprisPlayer();
+            }
+            if (this._progressBar) this._progressBar.queue_repaint();
+            this._drawer.ease({
+                opacity: 255,
+                duration: Math.round(duration * 0.65),
+                mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+                onComplete: () => {
+                    this._refreshInputRegion();
+                    if (this._progressBar) this._progressBar.queue_repaint();
+                },
+            });
+            this._refreshInputRegion();
+            this._startPointerWatch();
+        } else {
+            this._stopPointerWatch();
+            this._capsule.remove_style_class_name('ilot-capsule-expanded');
+            this._drawer.reactive = false;
+            this._drawer.ease({
+                opacity: 0,
+                duration: Math.round(duration * 0.35),
+                mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+                onComplete: () => {
+                    if (!this._expanded && this._drawer) {
+                        this._drawer.hide();
+                        this._syncCompactContent();
+                        this._refreshInputRegion();
+                    }
+                },
+            });
+        }
+
+        this._reposition(true);
+    }
+
+    _startTimerPreset(seconds) {
+        this._timerDurationSec = seconds;
+        this._timerRemainingSec = seconds;
+        this._timerRunning = true;
+        this._syncPresetHighlight();
+        this._updateTimerUi();
+    }
+
+    _toggleTimer() {
+        if (this._timerRemainingSec === 0)
+            this._timerRemainingSec = this._timerDurationSec;
+        this._timerRunning = !this._timerRunning;
+        this._updateTimerUi();
+    }
+
+    _resetTimer() {
+        this._timerRunning = false;
+        this._timerRemainingSec = this._timerDurationSec;
+        this._updateTimerUi();
+    }
+
+    _togglePomodoroMode() {
+        this._pomoMode = this._pomoMode === 'focus' ? 'break' : 'focus';
+        const sec = this._pomoMode === 'focus' ? 1500 : 300;
+        this._startTimerPreset(sec);
+        if (this._pomoToggleBtn)
+            this._pomoToggleBtn.set_label(this._pomoMode === 'focus' ? 'Focus 25m' : 'Pause 5m');
+    }
+
+    _updateTimerUi() {
+        if (this._timerDigits)
+            this._timerDigits.set_text(this._formatSeconds(this._timerRemainingSec));
+        if (this._timerSub) {
+            const modeText = this._pomoMode === 'break' ? 'Pause' : 'Focus';
+            const prefix = this._getBool('enable-live-activities', DEFAULT_LIVE_ACTIVITIES)
+                ? modeText + ' ' + this._pomoSession + '/4 · '
+                : '';
+            this._timerSub.set_text(prefix + (this._timerRunning ? 'En cours' : 'En pause'));
+        }
+        if (this._pomoDots) {
+            for (let i = 0; i < this._pomoDots.length; i++) {
+                if (i < this._pomoSession)
+                    this._pomoDots[i].add_style_class_name('ilot-pomo-dot-active');
+                else
+                    this._pomoDots[i].remove_style_class_name('ilot-pomo-dot-active');
+            }
+        }
+        if (this._timerPlayIcon) {
+            this._timerPlayIcon.icon_name = this._timerRunning
+                ? 'media-playback-pause-symbolic'
+                : 'media-playback-start-symbolic';
+        }
+        if (this._timerRing)
+            this._timerRing.queue_repaint();
+        this._syncCompactContent();
+    }
+
+    _formatSeconds(total) {
+        const s = Math.max(0, Math.floor(total));
+        const m = Math.floor(s / 60);
+        return String(m).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
+    }
+
+    _formatAppleTime(total) {
+        const s = Math.max(0, Math.floor(total));
+        return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+    }
+
+    _formatNow() {
+        const fmt = this._getString('clock-format', DEFAULT_CLOCK_FORMAT);
+        const showSec = this._getBool('show-seconds', DEFAULT_SHOW_SECONDS);
+        try {
+            const pattern = fmt === '12h'
+                ? (showSec ? '%I:%M:%S %p' : '%I:%M %p')
+                : (showSec ? '%H:%M:%S' : '%H:%M');
+            const out = GLib.DateTime.new_now_local().format(pattern);
+            if (out) return out;
+        } catch (_e) {
+            // Repli JS sûr
+        }
+        const d = new Date();
+        let h = d.getHours();
+        const m = String(d.getMinutes()).padStart(2, '0');
+        const s = String(d.getSeconds()).padStart(2, '0');
+        if (fmt === '12h') {
+            const suf = h >= 12 ? ' PM' : ' AM';
+            h = h % 12 || 12;
+            return h + ':' + m + (showSec ? ':' + s : '') + suf;
+        }
+        return String(h).padStart(2, '0') + ':' + m + (showSec ? ':' + s : '');
+    }
+
+    _idleText(mode) {
+        const now = this._formatNow();
+        if (mode === 'date') {
+            const day = GLib.DateTime.new_now_local().format('%a %e').replace(/\s+/g, ' ');
+            return `${day.charAt(0).toUpperCase()}${day.slice(1)}  ·  ${now}`;
+        }
+        const get = k => this._upowerProxy?.get_cached_property(k)?.unpack();
+        if (mode === 'battery' && get('IsPresent'))
+            return `${get('State') === 1 ? 'En charge' : 'Batterie'}  ${Math.round(get('Percentage'))} %`;
+        return now;
+    }
+
+    _formatFrenchDate() {
+        try {
+            const out = GLib.DateTime.new_now_local().format('%A %e %B %Y');
+            if (out) return out.charAt(0).toUpperCase() + out.slice(1);
+        } catch (_e) {
+            // Repli JS
+        }
+        return new Date().toLocaleDateString('fr-FR', {
+            weekday: 'long',
+            day: 'numeric',
+            month: 'long',
+            year: 'numeric',
+        });
+    }
+
+    _startMainLoop() {
+        const id = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 1, () => {
+            const nowStr = this._formatNow();
+            if (this._compactClock)
+            {
+                const mode = this._getString('idle-content', DEFAULT_IDLE_CONTENT);
+                const text = this._idleText(mode);
+                if (this._compactClock.text !== text) {
+                    this._compactClock.set_text(text);
+                    this._compactClock.opacity = 0;
+                    this._compactClock.ease({opacity: 255, duration: 350});
+                }
+            }
+            if (this._calTimeLabel && this._expanded && this._activeTab === 'calendar')
+                this._calTimeLabel.set_text(nowStr);
+
+            if (this._screencastActive) {
+                this._screencastSec += 1;
+                if (!this._expanded && this._compactRecLabel)
+                    this._compactRecLabel.set_text(this._formatSeconds(this._screencastSec));
+            }
+
+            this._pollPrivacyIndicators();
+            this._modernizeIcons(this._root);
+            this._syncBubble();
+
+            if (this._isPlaying && this._trackLengthUs > 0) {
+                this._trackPositionUs = Math.min(
+                    this._trackLengthUs,
+                    this._trackPositionUs + 1_000_000
+                );
+                this._updateMediaProgress();
+            }
+
+            if (this._timerRunning && this._timerRemainingSec > 0) {
+                this._timerRemainingSec -= 1;
+                this._updateTimerUi();
+                if (this._timerRemainingSec === 0) {
+                    this._timerRunning = false;
+                    if (this._getBool('enable-live-activities', DEFAULT_LIVE_ACTIVITIES)) {
+                        if (this._pomoMode === 'focus') {
+                            this._pomoMode = 'break';
+                            this._timerDurationSec = 300;
+                        } else {
+                            this._pomoMode = 'focus';
+                            this._pomoSession = (this._pomoSession % 4) + 1;
+                            this._timerDurationSec = 1500;
+                        }
+                        this._timerRemainingSec = this._timerDurationSec;
+                        if (this._pomoToggleBtn)
+                            this._pomoToggleBtn.set_label(this._pomoMode === 'focus' ? 'Focus 25m' : 'Pause 5m');
+                    }
+                    this._updateTimerUi();
+                    Main.notify('Îlot — Minuteur terminé', 'Votre décompte est arrivé à échéance.');
+                }
+            }
+
+            return GLib.SOURCE_CONTINUE;
+        });
+        this._timers.push(id);
+    }
+
+    _startWaveLoop() {
+        const id = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 140, () => {
+            const animEnabled = this._getBool('animate-equalizer', DEFAULT_ANIMATE_EQ);
+
+            // Onde musicale harmonique fluide en temps réel pendant la lecture MPRIS
+            if (this._isPlaying && animEnabled) {
+                this._wavePhase += 0.58;
+                const animateHarmonic = (bars, maxH) => {
+                    if (!bars) return;
+                    const len = bars.length;
+                    for (let i = 0; i < len; i++) {
+                        const s1 = Math.sin(this._wavePhase + i * 0.92);
+                        const s2 = Math.sin(this._wavePhase * 1.65 - i * 1.35);
+                        const norm = Math.max(0, Math.min(1, 0.5 + 0.34 * s1 + 0.22 * s2));
+                        const targetH = Math.max(4, Math.round(4 + norm * (maxH - 4)));
+                        bars[i].ease({
+                            height: targetH,
+                            duration: 135,
+                            mode: Clutter.AnimationMode.EASE_IN_OUT_SINE,
+                        });
+                    }
+                };
+                if (this._expanded && this._activeTab === 'media')
+                    animateHarmonic(this._waveBars, 23);
+                else if (!this._expanded)
+                    animateHarmonic(this._compactWaveBars, 13);
+            }
+
+            // Veille vivante calme (lentille optique + onde ambiante douce) quand rien ne joue
+            this._idleTick = (this._idleTick + 1) % 2;
+            if (!this._expanded && !this._isPlaying && !this._timerRunning && this._idleTick === 0) {
+                const idleMode = this._getString('idle-content', DEFAULT_IDLE_CONTENT);
+                if (idleMode === 'ambient' || idleMode === 'dot') {
+                    this._idlePhase += 0.34;
+                    if (this._idleLens) this._idleLens.queue_repaint();
+                }
+                if (idleMode === 'ambient' || idleMode === 'wave') {
+                    const targetBars = idleMode === 'wave' ? this._idleCenterWaveBars : this._idleWaveBars;
+                    if (targetBars) {
+                        for (let i = 0; i < targetBars.length; i++) {
+                            const wave = 0.5 + 0.5 * Math.sin(this._idlePhase + i * 0.72);
+                            const h = Math.round(4 + wave * 10);
+                            targetBars[i].ease({
+                                height: h,
+                                opacity: Math.round(135 + wave * 115),
+                                duration: 260,
+                                mode: Clutter.AnimationMode.EASE_IN_OUT_SINE,
+                            });
+                        }
+                    }
+                }
+            }
+
+            return GLib.SOURCE_CONTINUE;
+        });
+        this._timers.push(id);
+    }
+
+    _getClockActors() {
+        const dateMenu = Main.panel.statusArea?.dateMenu;
+        if (!dateMenu) return [];
+        const actors = [];
+        if (dateMenu.container) actors.push(dateMenu.container);
+        if (dateMenu !== dateMenu.container && typeof dateMenu.hide === 'function')
+            actors.push(dateMenu);
+        if (dateMenu._clockDisplay && typeof dateMenu._clockDisplay.hide === 'function')
+            actors.push(dateMenu._clockDisplay);
+        return actors;
+    }
+
+    _watchClockContainer() {
+        const actors = this._getClockActors();
+        if (actors.length === 0) return;
+
+        for (const [actor, id] of this._clockVisSignals) {
+            try {
+                actor.disconnect(id);
+            } catch (_e) {
+                // Ignore
+            }
+        }
+        this._clockVisSignals = [];
+
+        if (this._clockOriginalStates.length === 0) {
+            this._clockOriginalStates = actors.map(actor => [actor, actor.visible]);
+            this._originalClockVisible = actors[0].visible;
+        }
+
+        for (const actor of actors) {
+            try {
+                const id = actor.connect('notify::visible', () => {
+                    if (this._applyingClockVis) return;
+                    if (this._getBool('hide-default-clock', DEFAULT_HIDE_CLOCK) && actor.visible)
+                        this._syncClockVisibility();
+                });
+                this._clockVisSignals.push([actor, id]);
+            } catch (_e) {
+                // Ignore
+            }
+        }
+    }
+
+    _syncClockVisibility() {
+        const actors = this._getClockActors();
+        if (actors.length === 0) return;
+        if (this._clockOriginalStates.length === 0) {
+            this._clockOriginalStates = actors.map(actor => [actor, actor.visible]);
+            this._originalClockVisible = actors[0].visible;
+        }
+        const hideDefault = this._getBool('hide-default-clock', DEFAULT_HIDE_CLOCK);
+        this._applyingClockVis = true;
+        try {
+            if (hideDefault) {
+                for (const actor of actors) {
+                    actor.hide();
+                    actor.visible = false;
+                }
+            } else {
+                for (const [actor, origVisible] of this._clockOriginalStates) {
+                    try {
+                        actor.visible = origVisible;
+                    } catch (_e) {
+                        // Ignore
+                    }
+                }
+            }
+        } finally {
+            this._applyingClockVis = false;
+        }
+    }
+
+    _clearNotifTimer() {
+        if (this._notifTimerId) {
+            GLib.Source.remove(this._notifTimerId);
+            this._notifTimerId = null;
+        }
+    }
+
+    _initNotificationListener() {
+        if (!Main.messageTray) return;
+        try {
+            const existing = Main.messageTray.getSources?.() || [];
+            for (const src of existing)
+                this._watchNotificationSource(src);
+
+            this._traySignals.push(
+                Main.messageTray.connect('source-added', (_tray, source) => {
+                    this._watchNotificationSource(source);
+                })
+            );
+            this._traySignals.push(
+                Main.messageTray.connect('source-removed', (_tray, source) => {
+                    this._unwatchNotificationSource(source);
+                })
+            );
+        } catch (_e) {
+            // API MessageTray indisponible
+        }
+    }
+
+    _watchNotificationSource(source) {
+        if (!source || this._notifSources.has(source)) return;
+        try {
+            const addedId = source.connect('notification-added', (_src, notification) => {
+                this._onNotificationAdded(source, notification);
+            });
+            const destroyId = source.connect('destroy', () => {
+                this._unwatchNotificationSource(source);
+            });
+            this._notifSources.set(source, [addedId, destroyId]);
+        } catch (_e) {
+            // Source non compatible
+        }
+    }
+
+    _unwatchNotificationSource(source) {
+        const ids = this._notifSources.get(source);
+        if (!ids) return;
+        for (const id of ids) {
+            try {
+                source.disconnect(id);
+            } catch (_e) {
+                // Déjà détruit
+            }
+        }
+        this._notifSources.delete(source);
+    }
+
+    _onNotificationAdded(source, notification) {
+        if (!this._getBool('enable-notifications', DEFAULT_ENABLE_NOTIFICATIONS)) return;
+        const app = String(source?.title || 'Système');
+        const title = String(notification?.title || app);
+        if (title.startsWith('Îlot —')) return;
+        const body = String(notification?.body || notification?.bannerBodyText || '');
+
+        const entry = { app, title, body, source, notification };
+        this._notifHistory.unshift(entry);
+        if (this._notifHistory.length > MAX_NOTIF_HISTORY)
+            this._notifHistory.length = MAX_NOTIF_HISTORY;
+        this._notifIndex = 0;
+        this._activeNotif = entry;
+        this._notifUnread = true;
+        this._notifBannerActive = true;
+        this._updateNotifUi();
+        this._clearNotifTimer();
+
+        if (this._expanded) {
+            this._setActiveTab('notification');
+        } else {
+            this._syncCompactContent();
+            this._reposition(true);
+        }
+
+        this._notifTimerId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 6, () => {
+            this._notifTimerId = null;
+            this._notifBannerActive = false;
+            if (!this._expanded) {
+                this._syncCompactContent();
+                this._reposition(true);
+            }
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    _stepNotif(delta) {
+        if (this._notifHistory.length === 0) return;
+        this._notifIndex = (this._notifIndex + delta + this._notifHistory.length) % this._notifHistory.length;
+        this._activeNotif = this._notifHistory[this._notifIndex];
+        this._updateNotifUi();
+    }
+
+    _openCurrentNotification() {
+        const entry = this._activeNotif;
+        if (!entry) return;
+        try {
+            if (typeof entry.notification?.activate === 'function')
+                entry.notification.activate();
+            else if (typeof entry.source?.open === 'function')
+                entry.source.open();
+        } catch (_e) {
+            // Ignore
+        }
+        this._clearNotification();
+    }
+
+    _updateNotifUi() {
+        const count = this._notifHistory.length;
+        if (this._notifCountLabel)
+            this._notifCountLabel.set_text(count > 0 ? (this._notifIndex + 1) + ' / ' + count : '0 / 0');
+        if (!this._activeNotif) {
+            if (this._notifAppLabel) this._notifAppLabel.set_text('Notification');
+            if (this._notifTitleLabel) this._notifTitleLabel.set_text('Aucune notification');
+            if (this._notifBodyLabel) this._notifBodyLabel.set_text('');
+            return;
+        }
+        if (this._notifAppLabel) this._notifAppLabel.set_text(this._activeNotif.app);
+        if (this._notifTitleLabel) this._notifTitleLabel.set_text(this._activeNotif.title);
+        if (this._notifBodyLabel) {
+            this._notifBodyLabel.set_text(this._activeNotif.body || 'Nouvelle alerte reçue.');
+        }
+    }
+
+    _clearNotification() {
+        this._clearNotifTimer();
+        if (this._notifHistory.length > 0) {
+            this._notifHistory.splice(this._notifIndex, 1);
+            if (this._notifIndex >= this._notifHistory.length)
+                this._notifIndex = Math.max(0, this._notifHistory.length - 1);
+        }
+        this._activeNotif = this._notifHistory[this._notifIndex] || null;
+        this._notifUnread = this._notifHistory.length > 0;
+        this._notifBannerActive = false;
+        this._updateNotifUi();
+        this._syncCompactContent();
+        if (this._expanded && !this._activeNotif) {
+            const fallbackTab = this._pickInitialTab();
+            this._setActiveTab(fallbackTab);
+        } else if (!this._expanded) {
+            this._reposition(true);
+        }
+    }
+
+    // ── v12 : OSD Volume & Luminosité + molette ──────────────────────────
+    _initOsdWrapper() {
+        if (!Main.osdWindowManager) return;
+        try {
+            if (typeof Main.osdWindowManager.show === 'function' && !this._origOsdShow) {
+                this._origOsdShow = Main.osdWindowManager.show.bind(Main.osdWindowManager);
+                Main.osdWindowManager.show = (monitorIndex, icon, label, level, maxLevel) => {
+                    if (
+                        this._getBool('enable-osd', DEFAULT_ENABLE_OSD) &&
+                        level !== undefined &&
+                        level !== null
+                    ) {
+                        const iconName = icon?.to_string?.() || 'audio-volume-high-symbolic';
+                        const ratio = maxLevel ? level / maxLevel : level;
+                        this._showOsd(iconName, ratio);
+                        return;
+                    }
+                    return this._origOsdShow(monitorIndex, icon, label, level, maxLevel);
+                };
+            }
+            if (typeof Main.osdWindowManager.showOne === 'function' && !this._origOsdShowOne) {
+                this._origOsdShowOne = Main.osdWindowManager.showOne.bind(Main.osdWindowManager);
+                Main.osdWindowManager.showOne = (monitorIndex, icon, label, level, maxLevel) => {
+                    if (
+                        this._getBool('enable-osd', DEFAULT_ENABLE_OSD) &&
+                        level !== undefined &&
+                        level !== null
+                    ) {
+                        const iconName = icon?.to_string?.() || 'display-brightness-symbolic';
+                        const ratio = maxLevel ? level / maxLevel : level;
+                        this._showOsd(iconName, ratio);
+                        return;
+                    }
+                    return this._origOsdShowOne(monitorIndex, icon, label, level, maxLevel);
+                };
+            }
+        } catch (_e) {
+            // Repli silencieux sur l'OSD natif
+        }
+    }
+
+    _showOsd(iconName, level) {
+        this._osdIcon = iconName || 'audio-volume-high-symbolic';
+        this._osdLevel = Math.max(0, Math.min(1, Number(level) || 0));
+        this._osdActive = true;
+        if (this._osdTimerId) {
+            GLib.Source.remove(this._osdTimerId);
+            this._osdTimerId = null;
+        }
+        if (!this._expanded) {
+            this._syncCompactContent();
+            this._reposition(true);
+        }
+        this._osdTimerId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 2000, () => {
+            this._osdTimerId = null;
+            this._osdActive = false;
+            if (!this._expanded) {
+                this._syncCompactContent();
+                this._reposition(true);
+            }
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    _adjustVolume(up) {
+        try {
+            Gio.Subprocess.new(
+                ['wpctl', 'set-volume', '-l', '1.0', '@DEFAULT_AUDIO_SINK@', up ? '5%+' : '5%-'],
+                Gio.SubprocessFlags.NONE
+            );
+            this._osdLevel = Math.max(0, Math.min(1, this._osdLevel + (up ? 0.05 : -0.05)));
+            this._showOsd(up ? 'audio-volume-high-symbolic' : 'audio-volume-medium-symbolic', this._osdLevel);
+        } catch (_e) {
+            // wpctl indisponible
+        }
+    }
+
+    _toggleMicMute() {
+        try {
+            Gio.Subprocess.new(
+                ['wpctl', 'set-mute', '@DEFAULT_AUDIO_SOURCE@', 'toggle'],
+                Gio.SubprocessFlags.NONE
+            );
+            this._showToast('bt', 'microphone-sensitivity-muted-symbolic', 'Micro basculé', '');
+        } catch (_e) {
+            // wpctl indisponible
+        }
+    }
+
+    _openAudioOutputMenu() {
+        try {
+            Main.panel.statusArea.quickSettings?.menu?.open?.();
+        } catch (_e) {
+            // Ignore
+        }
+    }
+
+    // ── v12 : Confidentialité micro/caméra & Bluetooth (AirPods-style) ───
+    _pollPrivacyIndicators() {
+        if (!this._getBool('enable-privacy-bt', DEFAULT_PRIVACY_BT)) return;
+        let mic = false;
+        let cam = false;
+        try {
+            const qs = Main.panel.statusArea?.quickSettings;
+            mic = Boolean(qs?._system?._micIndicator?.visible || qs?._privacy?._micIndicator?.visible);
+            cam = Boolean(qs?._system?._cameraIndicator?.visible || qs?._privacy?._cameraIndicator?.visible);
+        } catch (_e) {
+            // Ignore
+        }
+        if (mic !== this._micActive || cam !== this._camActive) {
+            this._micActive = mic;
+            this._camActive = cam;
+            if (!this._expanded) this._syncCompactContent();
+        }
+    }
+
+    _showToast(kind, iconName, label, sub) {
+        this._toastKind = kind;
+        this._toastIcon = iconName;
+        this._toastLabel = label;
+        this._toastSub = sub || '';
+        this._toastActive = true;
+        if (this._toastTimerId) {
+            GLib.Source.remove(this._toastTimerId);
+            this._toastTimerId = null;
+        }
+        if (!this._expanded) {
+            this._syncCompactContent();
+            this._reposition(true);
+        }
+        this._toastTimerId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 4000, () => {
+            this._toastTimerId = null;
+            this._toastActive = false;
+            if (!this._expanded) {
+                this._syncCompactContent();
+                this._reposition(true);
+            }
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    _initBluetoothListener() {
+        try {
+            this._btSubId = Gio.DBus.system.signal_subscribe(
+                'org.bluez',
+                'org.freedesktop.DBus.Properties',
+                'PropertiesChanged',
+                null,
+                null,
+                Gio.DBusSignalFlags.NONE,
+                (_conn, _sender, objectPath, _iface, _signal, params) => {
+                    if (!this._getBool('enable-privacy-bt', DEFAULT_PRIVACY_BT)) return;
+                    try {
+                        const [changedIface, changedProps] = params.deep_unpack();
+                        if (changedIface !== 'org.bluez.Device1') return;
+                        const connVal = changedProps?.Connected?.unpack?.();
+                        if (connVal === true)
+                            this._readBluezDeviceToast(objectPath);
+                    } catch (_e) {
+                        // Ignore
+                    }
+                }
+            );
+        } catch (_e) {
+            this._btSubId = null;
+        }
+    }
+
+    _readBluezDeviceToast(objectPath) {
+        try {
+            const devProxy = Gio.DBusProxy.new_for_bus_sync(
+                Gio.BusType.SYSTEM,
+                Gio.DBusProxyFlags.NONE,
+                null,
+                'org.bluez',
+                objectPath,
+                'org.freedesktop.DBus.Properties',
+                null
+            );
+            let name = 'Appareil Bluetooth';
+            try {
+                const aliasVar = devProxy.call_sync(
+                    'Get',
+                    GLib.Variant.new('(ss)', ['org.bluez.Device1', 'Alias']),
+                    Gio.DBusCallFlags.NONE,
+                    -1,
+                    null
+                );
+                name = String(aliasVar.get_child_value(0).get_variant().unpack?.() || name);
+            } catch (_e) {
+                // Conserve le nom par défaut
+            }
+            let pctText = '';
+            try {
+                const batVar = devProxy.call_sync(
+                    'Get',
+                    GLib.Variant.new('(ss)', ['org.bluez.Battery1', 'Percentage']),
+                    Gio.DBusCallFlags.NONE,
+                    -1,
+                    null
+                );
+                const pct = batVar.get_child_value(0).get_variant().unpack?.();
+                if (typeof pct === 'number') pctText = pct + '%';
+            } catch (_e) {
+                pctText = '';
+            }
+            this._showToast('bt', 'audio-headphones-symbolic', name, pctText);
+        } catch (_e) {
+            // Ignore
+        }
+    }
+
+    // ── v12 : Activités en direct (Capture écran + Batterie UPower) ──────
+    _initLiveActivities() {
+        // Capture / enregistrement d'écran GNOME
+        try {
+            if (Main.screenshotUI && typeof Main.screenshotUI.connect === 'function') {
+                this._screencastActive = Boolean(Main.screenshotUI.screencast_in_progress);
+                this._screencastSignalId = Main.screenshotUI.connect(
+                    'notify::screencast-in-progress',
+                    () => {
+                        const active = Boolean(Main.screenshotUI.screencast_in_progress);
+                        this._screencastActive = active;
+                        if (active) this._screencastSec = 0;
+                        if (this._stopRecBtn) this._stopRecBtn.visible = active;
+                        this._syncCompactContent();
+                    }
+                );
+            }
+        } catch (_e) {
+            this._screencastSignalId = null;
+        }
+
+        // Batterie UPower DisplayDevice
+        try {
+            this._upowerProxy = Gio.DBusProxy.new_for_bus_sync(
+                Gio.BusType.SYSTEM,
+                Gio.DBusProxyFlags.NONE,
+                null,
+                'org.freedesktop.UPower',
+                '/org/freedesktop/UPower/devices/DisplayDevice',
+                'org.freedesktop.UPower.Device',
+                null
+            );
+            this._upowerSignalId = this._upowerProxy.connect('g-properties-changed', () => {
+                if (!this._getBool('enable-live-activities', DEFAULT_LIVE_ACTIVITIES)) return;
+                this._checkBatteryLiveActivity();
+            });
+            const initState = this._upowerProxy.get_cached_property('State')?.unpack?.();
+            if (typeof initState === 'number') this._lastBatteryState = initState;
+        } catch (_e) {
+            this._upowerProxy = null;
+            this._upowerSignalId = null;
+        }
+    }
+
+    _checkBatteryLiveActivity() {
+        if (!this._upowerProxy) return;
+        try {
+            const state = this._upowerProxy.get_cached_property('State')?.unpack?.();
+            const pct = Math.round(Number(this._upowerProxy.get_cached_property('Percentage')?.unpack?.() || 0));
+            if (state === 1 && this._lastBatteryState !== 1) {
+                this._lowBatteryAlerted = false;
+                this._showToast('charge', 'battery-good-charging-symbolic', 'En charge', pct + '%');
+            } else if (state === 2 && pct > 0 && pct <= 20 && !this._lowBatteryAlerted) {
+                this._lowBatteryAlerted = true;
+                this._showToast('warn', 'battery-caution-symbolic', 'Batterie faible', pct + '%');
+            } else if (pct > 25) {
+                this._lowBatteryAlerted = false;
+            }
+            if (typeof state === 'number') this._lastBatteryState = state;
+        } catch (_e) {
+            // Ignore
+        }
+    }
+
+    _stopScreencast() {
+        try {
+            if (typeof Main.screenshotUI?.stopScreencast === 'function')
+                Main.screenshotUI.stopScreencast();
+        } catch (_e) {
+            // Ignore
+        }
+    }
+
+    // ── v12 : Étagère de fichiers (AirDrop / DropZone) ───────────────────
+    _extractUrisFromDrop(source, actor) {
+        const candidates = [
+            source?._delegate?.uris,
+            source?._delegate?.fileUris,
+            actor?._delegate?.uris,
+            source?.uris,
+        ];
+        for (const c of candidates) {
+            if (Array.isArray(c) && c.length > 0)
+                return c.filter(u => typeof u === 'string' && u.length > 0);
+        }
+        const raw = source?._delegate?.getUri?.() || source?.uri;
+        if (typeof raw === 'string' && raw.length > 0) return [raw];
+        return [];
+    }
+
+    _loadShelf() {
+        try {
+            const [ok, bytes] = GLib.file_get_contents(this._shelfPath);
+            if (!ok) return [];
+            const txt = new TextDecoder().decode(bytes);
+            const arr = JSON.parse(txt);
+            return Array.isArray(arr) ? arr.slice(0, MAX_SHELF_ITEMS) : [];
+        } catch (_e) {
+            return [];
+        }
+    }
+
+    _saveShelf() {
+        try {
+            const dir = GLib.get_user_cache_dir();
+            GLib.mkdir_with_parents(dir, 0o755);
+            GLib.file_set_contents(this._shelfPath, JSON.stringify(this._shelfItems.slice(0, MAX_SHELF_ITEMS)));
+        } catch (_e) {
+            // Ignore
+        }
+    }
+
+    _addShelfItem(uri) {
+        const clean = String(uri || '').trim();
+        if (!clean) return;
+        const name = clean.split('/').filter(Boolean).pop() || clean;
+        this._shelfItems = [
+            { name: decodeURIComponent(name), uri: clean },
+            ...this._shelfItems.filter(it => it.uri !== clean),
+        ].slice(0, MAX_SHELF_ITEMS);
+        this._saveShelf();
+        this._renderShelf();
+    }
+
+    _pasteToShelf() {
+        try {
+            St.Clipboard.get_default().get_text(St.ClipboardType.CLIPBOARD, (_clip, text) => {
+                const t = String(text || '').trim();
+                if (!t) return;
+                const lines = t.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+                for (const line of lines.slice(0, MAX_SHELF_ITEMS))
+                    this._addShelfItem(line);
+            });
+        } catch (_e) {
+            // Ignore
+        }
+    }
+
+    _renderShelf() {
+        if (!this._shelfList) return;
+        this._shelfList.destroy_all_children();
+        if (this._shelfItems.length === 0) {
+            this._shelfList.add_child(new St.Label({
+                text: 'Glissez un fichier ici ou cliquez sur Coller.',
+                style_class: 'ilot-shelf-empty',
+            }));
+            return;
+        }
+        for (const item of this._shelfItems.slice(0, 4)) {
+            const row = new St.BoxLayout({
+                orientation: Clutter.Orientation.HORIZONTAL,
+                style_class: 'ilot-shelf-row',
+                x_expand: true,
+                y_align: Clutter.ActorAlign.CENTER,
+            });
+            const nameLbl = new St.Label({
+                text: item.name,
+                style_class: 'ilot-shelf-name',
+                x_expand: true,
+                y_align: Clutter.ActorAlign.CENTER,
+            });
+            nameLbl.clutter_text.ellipsize = Pango.EllipsizeMode.MIDDLE;
+            const openBtn = new St.Button({
+                label: 'Ouvrir',
+                style_class: 'ilot-preset-btn',
+                reactive: true,
+                track_hover: true,
+                can_focus: true,
+            });
+            openBtn.connect('clicked', () => {
+                try {
+                    Gio.AppInfo.launch_default_for_uri(item.uri, null);
+                } catch (_e) {
+                    // Ignore
+                }
+            });
+            const rmBtn = new St.Button({
+                style_class: 'ilot-mini-btn',
+                reactive: true,
+                track_hover: true,
+                can_focus: true,
+                child: new St.Icon({
+                    icon_name: 'edit-delete-symbolic',
+                    icon_size: 12,
+                }),
+            });
+            rmBtn.connect('clicked', () => {
+                this._shelfItems = this._shelfItems.filter(it => it.uri !== item.uri);
+                this._saveShelf();
+                this._renderShelf();
+            });
+            row.add_child(nameLbl);
+            row.add_child(openBtn);
+            row.add_child(rmBtn);
+            this._shelfList.add_child(row);
+        }
+    }
+
+    _discoverMprisPlayer() {
+        try {
+            Gio.DBus.session.call(
+                'org.freedesktop.DBus',
+                '/org/freedesktop/DBus',
+                'org.freedesktop.DBus',
+                'ListNames',
+                null,
+                null,
+                Gio.DBusCallFlags.NONE,
+                -1,
+                null,
+                (conn, res) => {
+                    try {
+                        const result = conn.call_finish(res);
+                        const [names] = result.deep_unpack();
+                        const player = names.find(n => n.startsWith('org.mpris.MediaPlayer2.'));
+                        if (player) {
+                            this._mprisBusName = player;
+                            this._readMprisState(player);
+                        } else {
+                            this._mprisBusName = null;
+                            this._isPlaying = false;
+                            this._setMediaFallback();
+                        }
+                    } catch (_e) {
+                        this._setMediaFallback();
+                    }
+                }
+            );
+        } catch (_e) {
+            this._setMediaFallback();
+        }
+    }
+
+    _readMprisState(busName) {
+        try {
+            const proxy = Gio.DBusProxy.new_for_bus_sync(
+                Gio.BusType.SESSION,
+                Gio.DBusProxyFlags.NONE,
+                null,
+                busName,
+                '/org/mpris/MediaPlayer2',
+                'org.freedesktop.DBus.Properties',
+                null
+            );
+
+            const statusVar = proxy.call_sync(
+                'Get',
+                GLib.Variant.new('(ss)', ['org.mpris.MediaPlayer2.Player', 'PlaybackStatus']),
+                Gio.DBusCallFlags.NONE,
+                -1,
+                null
+            );
+            const status = statusVar.get_child_value(0).get_variant().unpack?.() || 'Stopped';
+            this._isPlaying = status === 'Playing';
+
+            const metaVar = proxy.call_sync(
+                'Get',
+                GLib.Variant.new('(ss)', ['org.mpris.MediaPlayer2.Player', 'Metadata']),
+                Gio.DBusCallFlags.NONE,
+                -1,
+                null
+            );
+            const map = metaVar.get_child_value(0).get_variant().deep_unpack();
+            const title = map['xesam:title']?.unpack?.() || 'Lecture en cours';
+            const artists = map['xesam:artist']?.deep_unpack?.();
+            const artist = Array.isArray(artists) && artists.length > 0 ? artists[0] : 'MPRIS';
+            const lengthUs = Number(map['mpris:length']?.unpack?.() || 0);
+            const artUrl = map['mpris:artUrl']?.unpack?.() || '';
+            const trackId = map['mpris:trackid']?.unpack?.() || '';
+
+            let posUs = 0;
+            try {
+                const posVar = proxy.call_sync(
+                    'Get',
+                    GLib.Variant.new('(ss)', ['org.mpris.MediaPlayer2.Player', 'Position']),
+                    Gio.DBusCallFlags.NONE,
+                    -1,
+                    null
+                );
+                posUs = Number(posVar.get_child_value(0).get_variant().unpack?.() || 0);
+            } catch (_e) {
+                posUs = 0;
+            }
+
+            this._trackTitle = title;
+            this._trackId = String(trackId || '');
+            this._trackLengthUs = lengthUs;
+            this._trackPositionUs = posUs;
+
+            if (this._mediaTitle) this._mediaTitle.set_text(title);
+            if (this._mediaArtist) this._mediaArtist.set_text(artist);
+            if (this._playIcon) {
+                this._playIcon.icon_name = this._isPlaying
+                    ? 'media-playback-pause-symbolic'
+                    : 'media-playback-start-symbolic';
+            }
+
+            this._updateMediaProgress();
+            this._loadAlbumArt(artUrl);
+            this._syncCompactContent();
+        } catch (_e) {
+            this._setMediaFallback();
+        }
+    }
+
+    _seekToRatio(ratio) {
+        if (!this._mprisBusName || this._trackLengthUs <= 0) return;
+        const targetUs = Math.round(this._trackLengthUs * ratio);
+        const deltaUs = targetUs - this._trackPositionUs;
+        this._trackPositionUs = targetUs;
+        this._updateMediaProgress();
+        try {
+            if (this._trackId) {
+                Gio.DBus.session.call(
+                    this._mprisBusName,
+                    '/org/mpris/MediaPlayer2',
+                    'org.mpris.MediaPlayer2.Player',
+                    'SetPosition',
+                    GLib.Variant.new('(ox)', [this._trackId, targetUs]),
+                    null,
+                    Gio.DBusCallFlags.NONE,
+                    -1,
+                    null,
+                    null
+                );
+            } else {
+                Gio.DBus.session.call(
+                    this._mprisBusName,
+                    '/org/mpris/MediaPlayer2',
+                    'org.mpris.MediaPlayer2.Player',
+                    'Seek',
+                    GLib.Variant.new('(x)', [deltaUs]),
+                    null,
+                    Gio.DBusCallFlags.NONE,
+                    -1,
+                    null,
+                    null
+                );
+            }
+        } catch (_e) {
+            // Lecteur ne supportant pas le seek
+        }
+    }
+
+    _updateMediaProgress() {
+        const curSec = Math.floor(this._trackPositionUs / 1_000_000);
+        const totSec = Math.floor(this._trackLengthUs / 1_000_000);
+        const remSec = Math.max(0, totSec - curSec);
+        if (this._elapsedLabel) this._elapsedLabel.set_text(this._formatAppleTime(curSec));
+        if (this._remainingLabel) this._remainingLabel.set_text('-' + this._formatAppleTime(remSec));
+        this._progressRatio = totSec > 0 ? Math.max(0, Math.min(1, curSec / totSec)) : 0;
+        if (this._progressBar) this._progressBar.queue_repaint();
+    }
+
+    async _extractAlbumColor(filePath) {
+        if (!filePath) return;
+        try {
+            const { default: GdkPixbuf } = await import('gi://GdkPixbuf');
+            const pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_scale(filePath, 16, 16, false);
+            const pixels = pixbuf.get_pixels();
+            const nCh = pixbuf.get_n_channels();
+            let bestR = 180, bestG = 170, bestB = 255, bestScore = -1;
+            for (let i = 0; i + 2 < pixels.length; i += nCh) {
+                const r = pixels[i], g = pixels[i + 1], b = pixels[i + 2];
+                const max = Math.max(r, g, b);
+                const min = Math.min(r, g, b);
+                const sat = max > 0 ? (max - min) / max : 0;
+                const score = sat * (max / 255);
+                if (max > 60 && score > bestScore) {
+                    bestScore = score;
+                    bestR = Math.min(255, Math.round(r * 1.15));
+                    bestG = Math.min(255, Math.round(g * 1.15));
+                    bestB = Math.min(255, Math.round(b * 1.15));
+                }
+            }
+            this._albumRgb = [bestR / 255, bestG / 255, bestB / 255];
+            this._applyAdaptiveColors();
+        } catch (_e) {
+            this._albumRgb = null;
+        }
+    }
+
+    _applyAdaptiveColors() {
+        const enabled = this._albumRgb && this._getBool('enable-adaptive-color', DEFAULT_ADAPTIVE_COLOR);
+        const chosen = this._getString('wave-color', 'auto');
+        const cssColor = chosen !== 'auto' ? chosen : enabled
+            ? 'rgb(' + Math.round(this._albumRgb[0] * 255) + ',' + Math.round(this._albumRgb[1] * 255) + ',' + Math.round(this._albumRgb[2] * 255) + ')'
+            : '#b4aaff';
+        const style = 'background-color: ' + cssColor + ';';
+        for (const bar of (this._waveBars || [])) bar.set_style(style);
+        for (const bar of (this._compactWaveBars || [])) bar.set_style(style);
+        if (this._idleLens) this._idleLens.queue_repaint();
+        if (this._progressBar) this._progressBar.queue_repaint();
+    }
+
+    _loadAlbumArt(artUrl) {
+        if (!artUrl || artUrl === this._currentArtUrl) return;
+        this._currentArtUrl = artUrl;
+
+        const applyUri = (uri, localPath) => {
+            const css = 'background-image: url("' + uri.replace(/"/g, '') + '");';
+            if (this._albumArt) {
+                this._albumArt.set_child(null);
+                this._albumArt.set_style(css);
+            }
+            if (this._compactArt) {
+                this._compactArt.set_child(null);
+                this._compactArt.set_style(css);
+            }
+            if (localPath && this._getBool('enable-adaptive-color', DEFAULT_ADAPTIVE_COLOR))
+                this._extractAlbumColor(localPath);
+        };
+
+        if (artUrl.startsWith('file://')) {
+            const localPath = decodeURIComponent(artUrl.slice(7));
+            applyUri(artUrl, localPath);
+            return;
+        }
+
+        if (artUrl.startsWith('http://') || artUrl.startsWith('https://')) {
+            try {
+                const src = Gio.File.new_for_uri(artUrl);
+                const dst = Gio.File.new_for_path(this._coverTmpPath);
+                src.copy_async(
+                    dst,
+                    Gio.FileCopyFlags.OVERWRITE,
+                    GLib.PRIORITY_LOW,
+                    null,
+                    null,
+                    (file, res) => {
+                        try {
+                            file.copy_finish(res);
+                            applyUri('file://' + this._coverTmpPath, this._coverTmpPath);
+                        } catch (_e) {
+                            // Conserve l'icône par défaut
+                        }
+                    }
+                );
+            } catch (_e) {
+                // Conserve l'icône par défaut
+            }
+        }
+    }
+
+    _setMediaFallback() {
+        this._trackTitle = '';
+        this._trackId = '';
+        this._trackLengthUs = 0;
+        this._trackPositionUs = 0;
+        this._progressRatio = 0;
+        this._albumRgb = null;
+        this._applyAdaptiveColors();
+        if (this._mediaTitle) this._mediaTitle.set_text('Aucun média');
+        if (this._mediaArtist) this._mediaArtist.set_text('Lancez Spotify, Firefox ou VLC');
+        if (this._playIcon) this._playIcon.icon_name = 'media-playback-start-symbolic';
+        if (this._elapsedLabel) this._elapsedLabel.set_text('0:00');
+        if (this._remainingLabel) this._remainingLabel.set_text('-0:00');
+        if (this._progressBar) this._progressBar.queue_repaint();
+        this._syncCompactContent();
+    }
+
+    _sendMprisCommand(method) {
+        if (!this._mprisBusName) return;
+        try {
+            Gio.DBus.session.call(
+                this._mprisBusName,
+                '/org/mpris/MediaPlayer2',
+                'org.mpris.MediaPlayer2.Player',
+                method,
+                null,
+                null,
+                Gio.DBusCallFlags.NONE,
+                -1,
+                null,
+                null
+            );
+            const refreshId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 250, () => {
+                this._oneShotTimers = this._oneShotTimers.filter(id => id !== refreshId);
+                if (this._mprisBusName)
+                    this._readMprisState(this._mprisBusName);
+                return GLib.SOURCE_REMOVE;
+            });
+            this._oneShotTimers.push(refreshId);
+        } catch (_e) {
+            // Aucun lecteur MPRIS disponible
+        }
+    }
+
+    disable() {
+        this._clearHoverTimer();
+        this._stopPointerWatch();
+        this._clearNotifTimer();
+        this._syncPanel(false);
+        this._lockPill?.destroy();
+        this._lockPill = null;
+        this._activities?.destroy();
+        this._activities = null;
+        this._bubble?.destroy();
+        this._bubble = this._ring = null;
+
+        if (this._osdTimerId) {
+            GLib.Source.remove(this._osdTimerId);
+            this._osdTimerId = null;
+        }
+        if (this._toastTimerId) {
+            GLib.Source.remove(this._toastTimerId);
+            this._toastTimerId = null;
+        }
+
+        // Restauration propre du wrapper OSD GNOME
+        if (Main.osdWindowManager) {
+            if (this._origOsdShow) {
+                Main.osdWindowManager.show = this._origOsdShow;
+                this._origOsdShow = null;
+            }
+            if (this._origOsdShowOne) {
+                Main.osdWindowManager.showOne = this._origOsdShowOne;
+                this._origOsdShowOne = null;
+            }
+        }
+
+        // Désabonnement Bluetooth D-Bus
+        if (this._btSubId !== null) {
+            try {
+                Gio.DBus.system.signal_unsubscribe(this._btSubId);
+            } catch (_e) {
+                // Ignore
+            }
+            this._btSubId = null;
+        }
+
+        // Déconnexion Screencast & UPower
+        if (this._screencastSignalId && Main.screenshotUI) {
+            try {
+                Main.screenshotUI.disconnect(this._screencastSignalId);
+            } catch (_e) {
+                // Ignore
+            }
+            this._screencastSignalId = null;
+        }
+        if (this._upowerSignalId && this._upowerProxy) {
+            try {
+                this._upowerProxy.disconnect(this._upowerSignalId);
+            } catch (_e) {
+                // Ignore
+            }
+            this._upowerSignalId = null;
+        }
+        this._upowerProxy = null;
+
+        for (const id of this._timers)
+            GLib.Source.remove(id);
+        this._timers = [];
+
+        for (const id of this._oneShotTimers)
+            GLib.Source.remove(id);
+        this._oneShotTimers = [];
+
+        for (const [actor, id] of this._signals) {
+            try {
+                actor.disconnect(id);
+            } catch (_e) {
+                // Déjà détruit
+            }
+        }
+        this._signals = [];
+
+        if (Main.messageTray && this._traySignals) {
+            for (const id of this._traySignals) {
+                try {
+                    Main.messageTray.disconnect(id);
+                } catch (_e) {
+                    // Déjà détruit
+                }
+            }
+        }
+        this._traySignals = [];
+
+        if (this._notifSources) {
+            for (const source of Array.from(this._notifSources.keys()))
+                this._unwatchNotificationSource(source);
+            this._notifSources.clear();
+        }
+
+        if (this._monitorsChangedId) {
+            Main.layoutManager.disconnect(this._monitorsChangedId);
+            this._monitorsChangedId = null;
+        }
+        if (this._panelHeightChangedId && Main.layoutManager.panelBox) {
+            try {
+                Main.layoutManager.panelBox.disconnect(this._panelHeightChangedId);
+            } catch (_e) {
+                // Ignore
+            }
+            this._panelHeightChangedId = null;
+        }
+        if (this._settingsChangedId && this._settings) {
+            this._settings.disconnect(this._settingsChangedId);
+            this._settingsChangedId = null;
+        }
+
+        if (this._clockVisSignals) {
+            for (const [actor, id] of this._clockVisSignals) {
+                try {
+                    actor.disconnect(id);
+                } catch (_e) {
+                    // Ignore
+                }
+            }
+            this._clockVisSignals = [];
+        }
+        if (this._clockOriginalStates && this._clockOriginalStates.length > 0) {
+            this._applyingClockVis = true;
+            try {
+                for (const [actor, origVisible] of this._clockOriginalStates) {
+                    try {
+                        actor.visible = origVisible;
+                    } catch (_e) {
+                        // Ignore
+                    }
+                }
+            } finally {
+                this._applyingClockVis = false;
+            }
+            this._clockOriginalStates = [];
+        }
+
+        if (this._capsule) {
+            this._capsule._delegate = null;
+        }
+
+        if (this._root) {
+            try {
+                Main.layoutManager.removeChrome(this._root);
+            } catch (_e) {
+                // Déjà retiré
+            }
+            this._root.destroy();
+            this._root = null;
+        }
+        this._capsule = null;
+        this._drawer = null;
+        this._compactTrigger = null;
+        this._progressBar = null;
+        this._idleLens = null;
+        this._settings = null;
+    }
+}
+
+===== FICHIER: src/extension/icons/alarm-symbolic.svg =====
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path fill="#ffffff" fill-rule="evenodd" d="M12 4a8.500 8.500 0 1 1 0 17 8.500 8.500 0 0 1 0-17zm-1 4v5c0 .6.4 1 1 1h4v-2h-3V8z"/><rect fill="#ffffff" x="9.5" y="1" width="5" height="2" rx="1"/></svg>
+===== FICHIER: src/extension/icons/audio-headphones-symbolic.svg =====
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path fill="#ffffff"  d="M12 3a9 9 0 0 1 9 9v6a3 3 0 0 1-3 3h-2v-8h3v-1a7 7 0 0 0-14 0v1h3v8H6a3 3 0 0 1-3-3v-6a9 9 0 0 1 9-9z"/></svg>
+===== FICHIER: src/extension/icons/audio-volume-high-symbolic.svg =====
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path fill="#ffffff"  d="M3 9h3.5l4.8-4.2c.7-.6 1.7-.1 1.7.8v12.8c0 .9-1 1.4-1.7.8L6.5 15H3c-.6 0-1-.4-1-1v-4c0-.6.4-1 1-1z"/><path fill="#ffffff"  d="M15.6 8.4a5 5 0 0 1 0 7.2l-1.3-1.3a3.2 3.2 0 0 0 0-4.6z"/><path fill="#ffffff"  d="M18.3 5.7a8.8 8.8 0 0 1 0 12.6L17 17a7 7 0 0 0 0-10z"/></svg>
+===== FICHIER: src/extension/icons/audio-volume-medium-symbolic.svg =====
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path fill="#ffffff"  d="M3 9h3.5l4.8-4.2c.7-.6 1.7-.1 1.7.8v12.8c0 .9-1 1.4-1.7.8L6.5 15H3c-.6 0-1-.4-1-1v-4c0-.6.4-1 1-1z"/><path fill="#ffffff"  d="M15.6 8.4a5 5 0 0 1 0 7.2l-1.3-1.3a3.2 3.2 0 0 0 0-4.6z"/></svg>
+===== FICHIER: src/extension/icons/audio-x-generic-symbolic.svg =====
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path fill="#ffffff"  d="M9 5.500 19 3v13a3 3 0 1 1-2-2.800V7.500l-6 1.500v10a3 3 0 1 1-2-2.800z"/></svg>
+===== FICHIER: src/extension/icons/battery-caution-symbolic.svg =====
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path fill="#ffffff" fill-rule="evenodd" d="M4 7h13a3 3 0 0 1 3 3v4a3 3 0 0 1-3 3H4a3 3 0 0 1-3-3v-4a3 3 0 0 1 3-3zm0 2a1 1 0 0 0-1 1v4a1 1 0 0 0 1 1h13a1 1 0 0 0 1-1v-4a1 1 0 0 0-1-1z"/><rect fill="#ffffff" x="21" y="10" width="2" height="4" rx="1"/><rect fill="#ffffff" x="4" y="10" width="3" height="4" rx="0.8"/></svg>
+===== FICHIER: src/extension/icons/battery-good-charging-symbolic.svg =====
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><rect fill="#ffffff" x="1" y="7" width="19" height="10" rx="3"/><rect fill="#ffffff" x="21" y="10" width="2" height="4" rx="1"/></svg>
+===== FICHIER: src/extension/icons/display-brightness-symbolic.svg =====
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><circle fill="#ffffff" cx="12" cy="12" r="4.500"/><g transform="rotate(0 12 12)"><rect fill="#ffffff" x="11" y="1.5" width="2" height="4" rx="1"/></g><g transform="rotate(45 12 12)"><rect fill="#ffffff" x="11" y="1.5" width="2" height="4" rx="1"/></g><g transform="rotate(90 12 12)"><rect fill="#ffffff" x="11" y="1.5" width="2" height="4" rx="1"/></g><g transform="rotate(135 12 12)"><rect fill="#ffffff" x="11" y="1.5" width="2" height="4" rx="1"/></g><g transform="rotate(180 12 12)"><rect fill="#ffffff" x="11" y="1.5" width="2" height="4" rx="1"/></g><g transform="rotate(225 12 12)"><rect fill="#ffffff" x="11" y="1.5" width="2" height="4" rx="1"/></g><g transform="rotate(270 12 12)"><rect fill="#ffffff" x="11" y="1.5" width="2" height="4" rx="1"/></g><g transform="rotate(315 12 12)"><rect fill="#ffffff" x="11" y="1.5" width="2" height="4" rx="1"/></g></svg>
+===== FICHIER: src/extension/icons/edit-delete-symbolic.svg =====
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path fill="#ffffff"  d="M9 3h6l1 2h4v2H4V5h4zM6 9h12l-1 11c-.1.600-.6 1-1.200 1H8.200c-.6 0-1.100-.4-1.200-1z"/></svg>
+===== FICHIER: src/extension/icons/folder-download-symbolic.svg =====
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path fill="#ffffff"  d="M10.500 3h3v9l3-3 2 2-6.500 6.500L5.500 11l2-2 3 3z"/><rect fill="#ffffff" x="4" y="19" width="16" height="2.5" rx="1.2"/></svg>
+===== FICHIER: src/extension/icons/go-next-symbolic.svg =====
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><g transform="matrix(-1 0 0 1 24 0)"><path fill="#ffffff"  d="M14.3 4.3l1.9 1.9L10.4 12l5.8 5.8-1.9 1.9L6.6 12z"/></g></svg>
+===== FICHIER: src/extension/icons/go-previous-symbolic.svg =====
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path fill="#ffffff"  d="M14.3 4.3l1.9 1.9L10.4 12l5.8 5.8-1.9 1.9L6.6 12z"/></svg>
+===== FICHIER: src/extension/icons/media-playback-pause-symbolic.svg =====
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><rect fill="#ffffff" x="5" y="4" width="5" height="16" rx="1.8"/><rect fill="#ffffff" x="14" y="4" width="5" height="16" rx="1.8"/></svg>
+===== FICHIER: src/extension/icons/media-playback-start-symbolic.svg =====
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path fill="#ffffff"  d="M6 4.8c0-1.3 1.4-2 2.500-1.4l11 7.200c1 .7 1 2.100 0 2.800l-11 7.200c-1.100.6-2.500-.1-2.500-1.4z"/></svg>
+===== FICHIER: src/extension/icons/media-skip-backward-symbolic.svg =====
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><g transform="matrix(-1 0 0 1 24 0)"><path fill="#ffffff"  d="M2 6.2c0-1 1.1-1.6 2-1.1l8.5 5.8c.8.5.8 1.7 0 2.2L4 18.9c-.9.5-2-.1-2-1.1z"/><g transform="translate(10 0)"><path fill="#ffffff"  d="M2 6.2c0-1 1.1-1.6 2-1.1l8.5 5.8c.8.5.8 1.7 0 2.2L4 18.9c-.9.5-2-.1-2-1.1z"/></g></g></svg>
+===== FICHIER: src/extension/icons/media-skip-forward-symbolic.svg =====
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path fill="#ffffff"  d="M2 6.2c0-1 1.1-1.6 2-1.1l8.5 5.8c.8.5.8 1.7 0 2.2L4 18.9c-.9.5-2-.1-2-1.1z"/><g transform="translate(10 0)"><path fill="#ffffff"  d="M2 6.2c0-1 1.1-1.6 2-1.1l8.5 5.8c.8.5.8 1.7 0 2.2L4 18.9c-.9.5-2-.1-2-1.1z"/></g></svg>
+===== FICHIER: src/extension/icons/preferences-system-notifications-symbolic.svg =====
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path fill="#ffffff"  d="M12 2.5a6.5 6.5 0 0 1 6.5 6.5v4.5l1.8 2.8c.4.7-.1 1.5-.9 1.5H4.600c-.8 0-1.300-.8-.9-1.5l1.800-2.800V9A6.500 6.500 0 0 1 12 2.500zM9.500 19.300h5a2.500 2.500 0 0 1-5 0z"/></svg>
+===== FICHIER: src/extension/icons/window-close-symbolic.svg =====
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path fill="#ffffff"  d="M6.7 5.3 12 10.6l5.3-5.3 1.4 1.4-5.3 5.3 5.3 5.3-1.4 1.4-5.3-5.3-5.3 5.3-1.4-1.4 5.3-5.3-5.3-5.3z"/></svg>
+===== FICHIER: src/extension/ilot-shell.sh =====
+# Prévient l'îlot quand une commande de 10 s ou plus se termine (bash)
+PS0='${_ilot_x[$((_ilot_start=SECONDS,0))]}'
+_ilot_done() {
+    local status=$?
+    if [ -n "${_ilot_start:-}" ]; then
+        local seconds=$((SECONDS - _ilot_start))
+        local name
+        name=$(HISTTIMEFORMAT= history 1 | awk '{print $2}' | tr -cd 'A-Za-z0-9._-')
+        unset _ilot_start
+        case "$name" in vim|vi|nano|less|man|ssh|top|htop) return $status ;; esac
+        if [ "$seconds" -ge 3 ]; then
+            gdbus emit --session --object-path /org/ilot --signal org.ilot.Command.Done \
+                "'${name:-commande}'" "$status" "$seconds" >/dev/null 2>&1
+        fi
+    fi
+    return $status
+}
+PROMPT_COMMAND="_ilot_done${PROMPT_COMMAND:+;$PROMPT_COMMAND}"
+
+===== FICHIER: src/extension/keys.xml =====
+    <key name="enable-dual-activity" type="b">
+      <default>true</default>
+      <summary>Afficher deux activités à la fois</summary>
+    </key>
+      <key name="swipe-tracks" type="b"><default>true</default></key>
+    <key name="hide-fullscreen" type="b"><default>true</default></key>
+    <key name="hide-sharing" type="b"><default>true</default></key>
+    <key name="monitor-index" type="i"><default>-1</default><range min="-1" max="7"/></key>
+    <key name="top-distance" type="i"><default>-1</default><range min="-1" max="40"/></key>
+    <key name="card-radius" type="i"><default>44</default><range min="16" max="44"/></key>
+    <key name="wave-color" type="s"><default>'auto'</default></key>
+    <key name="style-preset" type="s"><default>'custom'</default></key>
+    <key name="native-mode" type="b"><default>true</default></key>
+    <key name="monitored-sites" type="s"><default>''</default></key>
+
+===== FICHIER: src/extension/prefs.js =====
+// Préférences GTK4 / Libadwaita pour Îlot v12 (Fedora GNOME Extensions)
+
+import Adw from 'gi://Adw';
+import Gio from 'gi://Gio';
+import Gtk from 'gi://Gtk';
+
+import {ExtensionPreferences} from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
+
+export default class IlotPreferences extends ExtensionPreferences {
+    fillPreferencesWindow(window) {
+        const settings = this.getSettings();
+
+        // ── Page 1 : Apparence ────────────────────────────────────────────
+        const appearancePage = new Adw.PreferencesPage({
+            title: 'Apparence',
+            icon_name: 'preferences-desktop-display-symbolic',
+        });
+        window.add(appearancePage);
+
+        const geometryGroup = new Adw.PreferencesGroup({
+            title: 'Géométrie de l\'îlot',
+            description: 'Ajustez les dimensions (largeur compacte dès 130 px) et l\'alignement.',
+        });
+        appearancePage.add(geometryGroup);
+
+        const bindSpin = (group, key, title, lower, upper, step) => {
+            const row = new Adw.SpinRow({
+                title,
+                adjustment: new Gtk.Adjustment({ lower, upper, step_increment: step }),
+            });
+            settings.bind(key, row, 'value', Gio.SettingsBindFlags.DEFAULT);
+            group.add(row);
+        };
+
+        bindSpin(geometryGroup, 'compact-width', 'Largeur compacte (px)', 108, 280, 2);
+        bindSpin(geometryGroup, 'compact-height', 'Hauteur compacte (px)', 22, 44, 1);
+        bindSpin(geometryGroup, 'expanded-width', 'Largeur déployée (px)', 360, 480, 4);
+        bindSpin(geometryGroup, 'ear-size', 'Courbure des oreilles (px)', 0, 18, 1);
+        bindSpin(geometryGroup, 'horizontal-offset', 'Décalage horizontal (px)', -300, 300, 5);
+        bindSpin(geometryGroup, 'animation-duration', 'Durée d\'animation (ms)', 180, 700, 20);
+
+        const custom = new Adw.PreferencesGroup({title: 'Style et personnalisation'});
+        appearancePage.add(custom);
+        const combo = (key, title, choices, apply) => {
+            const row = new Adw.ComboRow({title, model: Gtk.StringList.new(choices.map(c => c[1]))});
+            row.selected = Math.max(0, choices.findIndex(c => c[0] === settings.get_string(key)));
+            row.connect('notify::selected', () => {
+                const value = choices[row.selected][0];
+                settings.set_string(key, value);
+                apply?.(value);
+            });
+            custom.add(row);
+        };
+        // [largeur, hauteur, arrondi, repos, couleur, titre compact]
+        const presets = {
+            apple: [108, 24, 44, 'minimal', 'auto', false],
+            minimal: [108, 22, 28, 'clock', '#ffffff', false],
+            developer: [160, 26, 20, 'battery', '#30d158', true],
+        };
+        combo('style-preset', 'Style prêt à l’emploi', [['custom', 'Personnalisé'], ['apple', 'Apple'],
+            ['minimal', 'Minimal'], ['developer', 'Développeur']], name => {
+            const p = presets[name];
+            if (!p) return;
+            settings.set_int('compact-width', p[0]);
+            settings.set_int('compact-height', p[1]);
+            settings.set_int('card-radius', p[2]);
+            settings.set_string('idle-content', p[3]);
+            settings.set_string('wave-color', p[4]);
+            settings.set_boolean('compact-show-title', p[5]);
+        });
+        combo('wave-color', 'Couleur des ondes', [['auto', 'Selon la pochette'], ['#ffffff', 'Blanc'],
+            ['#30d158', 'Vert'], ['#0a84ff', 'Bleu'], ['#ff9f0a', 'Orange'], ['#ff375f', 'Rose']]);
+        const spin = (key, title, lower, upper) => {
+            const row = new Adw.SpinRow({title,
+                adjustment: new Gtk.Adjustment({lower, upper, step_increment: 1})});
+            settings.bind(key, row, 'value', Gio.SettingsBindFlags.DEFAULT);
+            custom.add(row);
+        };
+        spin('card-radius', 'Arrondi de la carte ouverte', 16, 44);
+        spin('top-distance', 'Distance du haut (-1 = auto)', -1, 40);
+        spin('monitor-index', 'Écran (-1 = principal, 0 = premier)', -1, 7);
+        for (const [key, title] of [['native-mode', 'Mode intégré (barre noire, îlot fondu)'], ['swipe-tracks', 'Balayage horizontal pour changer de morceau'],
+            ['hide-fullscreen', 'Masquer en plein écran'], ['hide-sharing', 'Masquer pendant un partage d’écran']]) {
+            const row = new Adw.SwitchRow({title});
+            settings.bind(key, row, 'active', Gio.SettingsBindFlags.DEFAULT);
+            custom.add(row);
+        }
+
+        // Options avancées absentes des autres pages (liste injectée par le site)
+        const advanced = new Adw.PreferencesPage({title: 'Avancé', icon_name: 'applications-engineering-symbolic'});
+        window.add(advanced);
+        const advancedGroup = new Adw.PreferencesGroup();
+        advanced.add(advancedGroup);
+        for (const [key, title, type, min, max] of __EXTRA_ROWS__) {
+            const row = type === 'b' ? new Adw.SwitchRow({title})
+                : type === 's' ? new Adw.EntryRow({title})
+                    : new Adw.SpinRow({title, adjustment: new Gtk.Adjustment({lower: min, upper: max, step_increment: 1})});
+            settings.bind(key, row, type === 'b' ? 'active' : type === 's' ? 'text' : 'value',
+                Gio.SettingsBindFlags.DEFAULT);
+            advancedGroup.add(row);
+        }
+
+        // ── Page 2 : Comportement ─────────────────────────────────────────
+        const behaviorPage = new Adw.PreferencesPage({
+            title: 'Comportement',
+            icon_name: 'preferences-system-symbolic',
+        });
+        window.add(behaviorPage);
+
+        const interactGroup = new Adw.PreferencesGroup({
+            title: 'Veille, interactions et horloge',
+        });
+        behaviorPage.add(interactGroup);
+
+        const idleValues = ['date', 'battery', 'ambient', 'wave', 'dot', 'clock', 'minimal'];
+        const idleLabels = ['Date et heure', 'Batterie', 'Présence vivante (lentille + onde)', 'Onde douce', 'Orbe lumineux', 'Horloge', 'Minimal (noir pur)'];
+        const idleRow = new Adw.ComboRow({
+            title: 'Contenu au repos',
+            subtitle: 'Affichage captivant lorsqu\'aucune activité n\'est en cours.',
+            model: Gtk.StringList.new(idleLabels),
+        });
+        const currentIdle = settings.get_string('idle-content');
+        idleRow.selected = Math.max(0, idleValues.indexOf(currentIdle));
+        idleRow.connect('notify::selected', () => {
+            const val = idleValues[idleRow.selected] ?? 'clock';
+            settings.set_string('idle-content', val);
+        });
+        interactGroup.add(idleRow);
+
+        const bindToggle = (group, key, title, subtitle) => {
+            const row = new Adw.SwitchRow({ title, subtitle });
+            settings.bind(key, row, 'active', Gio.SettingsBindFlags.DEFAULT);
+            group.add(row);
+        };
+
+        bindToggle(interactGroup, 'expand-on-hover', 'Ouvrir au survol', 'Déplie l\'îlot lorsque le curseur passe dessus.');
+        bindSpin(interactGroup, 'hover-delay-ms', 'Délai au survol (ms)', 0, 500, 20);
+        bindSpin(interactGroup, 'auto-collapse-sec', 'Fermeture auto (s, 0 = rapide)', 0, 15, 1);
+        bindToggle(interactGroup, 'hide-default-clock', 'Masquer l\'horloge GNOME', 'Recommandé quand l\'îlot est centré : évite que la date et l\'heure dépassent derrière.');
+        bindToggle(interactGroup, 'show-seconds', 'Afficher les secondes', 'Ajoute les secondes à l\'horloge.');
+        bindToggle(interactGroup, 'compact-show-title', 'Titre média compact', 'Affiche le nom du morceau en mode replié.');
+        bindToggle(interactGroup, 'animate-equalizer', 'Onde audio animée', 'Animation harmonique des 6 barres audio MPRIS.');
+
+        // ── Page 3 : Modules ──────────────────────────────────────────────
+        const modulesPage = new Adw.PreferencesPage({
+            title: 'Modules',
+            icon_name: 'application-x-addon-symbolic',
+        });
+        window.add(modulesPage);
+
+        const modulesGroup = new Adw.PreferencesGroup({
+            title: 'Modules actifs',
+        });
+        modulesPage.add(modulesGroup);
+
+        bindToggle(modulesGroup, 'enable-media', 'Lecteur média MPRIS', 'Spotify, Firefox, VLC, Rhythmbox');
+        bindToggle(modulesGroup, 'enable-timer', 'Minuteur rapide', 'Anneau ambre, Pomodoro 4 sessions et alerte GNOME');
+        bindToggle(modulesGroup, 'enable-notifications', 'Notifications en direct', 'Pile de 5 notifications GNOME avec navigation et ouverture');
+        bindToggle(modulesGroup, 'enable-osd', 'Audio et luminosité (OSD)', 'Barres intégrées style macOS et molette de volume sur l\'îlot');
+        bindToggle(modulesGroup, 'enable-shelf', 'Étagère de fichiers', 'Glisser-déposer Nautilus et collage depuis le presse-papiers');
+
+        const sites = new Adw.EntryRow({title: 'Sites à surveiller (https://…, séparés par des virgules)'});
+        settings.bind('monitored-sites', sites, 'text', Gio.SettingsBindFlags.DEFAULT);
+        modulesGroup.add(sites);
+
+        const appleGroup = new Adw.PreferencesGroup({
+            title: 'Fonctions avancées Apple',
+        });
+        modulesPage.add(appleGroup);
+
+        bindToggle(appleGroup, 'enable-dual-activity', 'Deux activités à la fois', 'Une bulle à côté de la pilule pour le minuteur ou l’enregistrement');
+        bindToggle(appleGroup, 'enable-adaptive-color', 'Couleur adaptative de la pochette', 'Teinte subtilement les barres audio et la progression');
+        bindToggle(appleGroup, 'enable-privacy-bt', 'Confidentialité & Bluetooth', 'Points micro/caméra et alertes casque AirPods');
+        bindToggle(appleGroup, 'enable-live-activities', 'Activités en direct', 'Capture d\'écran, alertes batterie et cycle Pomodoro');
+    }
+}
+
+===== FICHIER: src/extension/upgrades.css =====
+/* v14 : finition façon Apple (ces règles priment sur les précédentes) */
+.ilot-capsule { font-family: "Adwaita Sans", "Inter", sans-serif; }
+.ilot-capsule-expanded { border-radius: 44px; padding: 20px 24px; border: 1px solid rgba(255,255,255,0.08); }
+.ilot-view, .ilot-drawer { spacing: 14px; }
+.ilot-compact-clock { font-size: 13px; font-weight: 600; letter-spacing: 0; }
+.ilot-compact-art { width: 22px; height: 22px; border-radius: 7px; }
+.ilot-album-art { width: 62px; height: 62px; border-radius: 14px; border: none; }
+.ilot-track-title { font-size: 15px; font-weight: 600; }
+.ilot-track-artist { font-size: 14px; color: #98989d; }
+.ilot-time-label { font-size: 11px; color: #98989d; }
+.ilot-transport-center { spacing: 34px; }
+.ilot-transport-btn { width: 44px; height: 44px; }
+.ilot-play-glyph-btn { width: 50px; height: 50px; }
+.ilot-transport-btn:active, .ilot-play-glyph-btn:active { background-color: rgba(255,255,255,0.20); }
+.ilot-cal-date { font-size: 13px; font-weight: 600; color: #ff453a; }
+.ilot-cal-time { font-size: 44px; font-weight: 300; color: #ffffff; }
+.ilot-preset-btn { padding: 8px 14px; background-color: #1c1c1e; color: #f5f5f7; }
+.ilot-preset-btn:hover { background-color: #2c2c2e; }
+.ilot-switch-btn, .ilot-subtle-btn { width: 36px; height: 36px; background-color: #1c1c1e; color: #f5f5f7; }
+.ilot-switch-btn:hover, .ilot-subtle-btn:hover { background-color: #2c2c2e; }
+
+/* v15 : pilule flottante plus aérée */
+.ilot-capsule { border: 1px solid rgba(255,255,255,0.14); }
+.ilot-capsule-drop { border: 1px solid #0A84FF; }
+.ilot-compact-clock { font-size: 12px; }
+.ilot-compact-art { width: 18px; height: 18px; border-radius: 6px; }
+
+/* v16 : marges régulières et arrondis concentriques */
+.ilot-capsule-expanded { padding: 20px; }
+.ilot-album-art { border-radius: 18px; }
+.ilot-compact-clock { font-weight: 700; }
+
+/* v17 : seconde activité */
+.ilot-bubble { background-color: #000; border: 1px solid rgba(255,255,255,0.14); border-radius: 99px; padding: 0; }
+
+/* v21 : pilule noire pure, sans liseré */
+.ilot-capsule, .ilot-bubble { border: none; }
+.ilot-capsule-expanded { border: 1px solid rgba(255,255,255,0.08); }
+.ilot-capsule-drop { border: 1px solid #0A84FF; }
+.ilot-compact-clock { font-size: 12px; font-weight: 600; }
+.ilot-compact-art { width: 16px; height: 16px; border-radius: 5px; }

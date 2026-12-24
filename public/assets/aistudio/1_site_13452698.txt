@@ -1,0 +1,4285 @@
+PROJET dynamic_island_fedora — 1_site.txt
+Chaque fichier commence par ===== FICHIER: chemin =====
+
+===== FICHIER: index.html =====
+<!doctype html>
+<html lang="fr" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Îlot — Dynamic Island pour Fedora GNOME</title>
+    <meta name="description" content="Studio interactif et générateur d'extension GNOME Shell Dynamic Island inspiré du MacBook Pro, avec animations fluides et installateur Fedora prêt à l'emploi." />
+    <meta property="og:title" content="Îlot — Dynamic Island pour Fedora GNOME" />
+    <meta property="og:description" content="Studio interactif et générateur d'extension GNOME Shell Dynamic Island inspiré du MacBook Pro, avec animations fluides et installateur Fedora prêt à l'emploi." />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,300;14..32,400;14..32,500;14..32,600;14..32,700&family=JetBrains+Mono:wght@400;500;600&family=Nunito:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  </head>
+  <body class="bg-[#070708] text-[#F5F5F7] antialiased selection:bg-[#0A84FF]/30 selection:text-white">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
+
+
+===== FICHIER: metadata.json =====
+{
+  "name": "Îlot — Dynamic Island pour Fedora GNOME",
+  "description": "Studio interactif et générateur d'extension GNOME Shell Dynamic Island inspiré du MacBook Pro, avec animations fluides et installateur Fedora prêt à l'emploi.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
+
+===== FICHIER: package.json =====
+{
+  "name": "react-example",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --port=3000 --host=0.0.0.0",
+    "build": "vite build",
+    "preview": "vite preview",
+    "clean": "rm -rf dist server.js",
+    "lint": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@google/genai": "^2.4.0",
+    "@tailwindcss/vite": "^4.3.3",
+    "@vitejs/plugin-react": "^6.1.1",
+    "dotenv": "^17.2.3",
+    "express": "^4.21.2",
+    "jszip": "^3.10.2",
+    "lucide-react": "^0.546.0",
+    "react": "^19.0.1",
+    "react-dom": "^19.0.1",
+    "vite": "^8.3.0"
+  },
+  "devDependencies": {
+    "@types/express": "^4.17.21",
+    "@types/node": "^22.14.0",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "autoprefixer": "^10.4.21",
+    "esbuild": "^0.28.0",
+    "tailwindcss": "^4.3.3",
+    "tsx": "^4.21.0",
+    "typescript": "^7.0.2"
+  }
+}
+
+===== FICHIER: src/App.tsx =====
+import { Check, Download } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { CodeInspector } from './components/CodeInspector';
+import { Configurator } from './components/Configurator';
+import { DesktopPreview } from './components/DesktopPreview';
+import { Header } from './components/Header';
+import { InstallGuide } from './components/InstallGuide';
+import type { ExtensionPresetId, IslandConfig, IslandModules, WallpaperId } from './types/island';
+import { DEFAULT_CONFIG, PRESET_CONFIGS, sanitizeConfig } from './utils/configValidation';
+import { EXTENSION_UUID } from './utils/extensionGenerator';
+import { AdvancedPanel } from './components/AdvancedPanel';
+import { downloadExtensionZip } from './utils/zipDownload';
+
+// Réglages de départ : pilule 108 × 24, heure seule au repos
+const START_CONFIG = { ...DEFAULT_CONFIG, compactWidth: 108, compactHeight: 24,
+  idleContent: 'clock' as const, compactShowTitle: false };
+
+const STORAGE_KEY = 'ilot-fedora-gnome-config-v7';
+
+function loadInitialConfig(): IslandConfig {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (!raw) return START_CONFIG;
+    return sanitizeConfig(JSON.parse(raw) as Partial<IslandConfig>);
+  } catch {
+    return START_CONFIG;
+  }
+}
+
+export default function App() {
+  const [config, setConfig] = useState<IslandConfig>(loadInitialConfig);
+  const [isDownloading, setIsDownloading] = useState(false);
+  const [downloadNotice, setDownloadNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(config));
+    } catch {
+      // Storage unavailable
+    }
+  }, [config]);
+
+  const handlePatchConfig = (patch: Partial<IslandConfig>) => {
+    setConfig((prev) => sanitizeConfig({ ...prev, ...patch }));
+  };
+
+  const handleToggleModule = (key: keyof IslandModules) => {
+    setConfig((prev) =>
+      sanitizeConfig({
+        ...prev,
+        modules: {
+          ...prev.modules,
+          [key]: !prev.modules[key],
+        },
+      })
+    );
+  };
+
+  const handleApplyPreset = (presetId: ExtensionPresetId) => {
+    const preset = PRESET_CONFIGS[presetId];
+    setConfig((prev) =>
+      sanitizeConfig({
+        ...prev,
+        ...preset.patch,
+        modules: preset.patch.modules ?? prev.modules,
+      })
+    );
+  };
+
+  const handleChangeWallpaper = (wallpaper: WallpaperId) => {
+    setConfig((prev) => ({ ...prev, wallpaper }));
+  };
+
+  const handleReset = () => {
+    setConfig(START_CONFIG);
+  };
+
+  const handleDownload = async () => {
+    setIsDownloading(true);
+    setDownloadNotice(null);
+    try {
+      const filename = await downloadExtensionZip(config);
+      setDownloadNotice(`Archive ${filename} prête dans vos téléchargements.`);
+      window.setTimeout(() => setDownloadNotice(null), 5000);
+    } catch {
+      setDownloadNotice('Impossible de créer l’archive ZIP sur ce navigateur.');
+    } finally {
+      setIsDownloading(false);
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-[#070708] text-[#F5F5F7]">
+      <Header onDownload={handleDownload} isDownloading={isDownloading} />
+
+      <main>
+        {/* Hero & Live Interactive MacBook Pro / Fedora Preview */}
+        <section id="apercu" className="pt-10 pb-20 sm:pt-12 sm:pb-24">
+          <div className="mx-auto max-w-[1200px] px-5 sm:px-8">
+            <div className="mx-auto max-w-2xl text-center mb-9 sm:mb-10">
+              <p className="text-xs font-medium text-[#98989D] mb-3">
+                Extension GNOME Shell {config.gnomeVersion} · Fedora Workstation · Wayland
+              </p>
+              <h1 className="font-display text-[clamp(2.25rem,4.2vw,3.5rem)] font-semibold tracking-tight leading-[1.08] text-[#F5F5F7] [text-wrap:balance]">
+                L’élégance du MacBook Pro, sur votre bureau Fedora.
+              </h1>
+              <p className="mt-4 text-base text-[#98989D] leading-relaxed [text-wrap:balance]">
+                Testez les animations fluides ci-dessous, ajustez la forme et les modules, puis téléchargez votre extension GNOME prête à installer.
+              </p>
+
+              <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+                <button
+                  type="button"
+                  onClick={handleDownload}
+                  disabled={isDownloading}
+                  className="inline-flex items-center gap-2 rounded-full bg-[#0A84FF] px-6 py-3 text-sm font-semibold text-white transition-all duration-150 hover:bg-[#1E8FFF] active:scale-[0.98] disabled:opacity-60 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                >
+                  <Download className="h-4 w-4" aria-hidden="true" />
+                  <span>{isDownloading ? 'Préparation…' : 'Télécharger pour Fedora'}</span>
+                </button>
+                <a
+                  href="#personnaliser"
+                  className="inline-flex items-center rounded-full px-6 py-3 text-sm font-medium text-[#D1D1D6] ring-1 ring-white/[0.14] hover:bg-white/[0.06] hover:text-white transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0A84FF]"
+                >
+                  Personnaliser
+                </a>
+              </div>
+
+              {downloadNotice && (
+                <p
+                  role="status"
+                  className="mt-4 inline-flex items-center gap-2 text-xs font-medium text-[#30D158]"
+                >
+                  <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{downloadNotice}</span>
+                </p>
+              )}
+            </div>
+
+            <DesktopPreview config={config} onChangeWallpaper={handleChangeWallpaper} />
+
+            {/* Clean inline metadata row (no pills, no nested cards) */}
+            <div className="mt-10 grid grid-cols-1 gap-6 border-t border-white/[0.07] pt-8 sm:grid-cols-3">
+              <div>
+                <p className="font-display text-sm font-semibold text-[#F5F5F7]">
+                  Animations sur ressort
+                </p>
+                <p className="mt-1 text-sm text-[#98989D] leading-relaxed">
+                  Courbes Clutter natives calibrées pour des ouvertures et fermetures fluides à 60 ou 120 Hz.
+                </p>
+              </div>
+              <div>
+                <p className="font-display text-sm font-semibold text-[#F5F5F7]">
+                  Intégration MPRIS &amp; D-Bus
+                </p>
+                <p className="mt-1 text-sm text-[#98989D] leading-relaxed">
+                  Pilote automatiquement Spotify, Firefox, VLC ou Rhythmbox sans configuration supplémentaire.
+                </p>
+              </div>
+              <div>
+                <p className="font-display text-sm font-semibold text-[#F5F5F7]">
+                  Préférences Libadwaita
+                </p>
+                <p className="mt-1 text-sm text-[#98989D] leading-relaxed">
+                  Modifiez les dimensions et les modules à tout moment depuis l’application Extensions de Fedora.
+                </p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <Configurator
+          config={config}
+          onChange={handlePatchConfig}
+          onToggleModule={handleToggleModule}
+          onApplyPreset={handleApplyPreset}
+          onReset={handleReset}
+        />
+
+        <AdvancedPanel />
+
+        <CodeInspector
+          config={config}
+          onDownload={handleDownload}
+          isDownloading={isDownloading}
+        />
+
+        <InstallGuide onDownload={handleDownload} isDownloading={isDownloading} />
+      </main>
+
+      <footer className="border-t border-white/[0.07] py-10">
+        <div className="mx-auto flex max-w-[1200px] flex-col items-start justify-between gap-4 px-5 sm:flex-row sm:items-center sm:px-8 text-xs text-[#8E8E93]">
+          <div className="flex items-center gap-3">
+            <span className="font-display text-sm font-semibold text-[#F5F5F7]">Îlot</span>
+            <span aria-hidden="true">·</span>
+            <span className="font-mono">{EXTENSION_UUID}</span>
+          </div>
+          <div className="flex items-center gap-5">
+            <a href="#apercu" className="hover:text-[#F5F5F7] transition-colors">Aperçu</a>
+            <a href="#personnaliser" className="hover:text-[#F5F5F7] transition-colors">Personnaliser</a>
+            <a href="#fichiers" className="hover:text-[#F5F5F7] transition-colors">Fichiers</a>
+            <a href="#installation" className="hover:text-[#F5F5F7] transition-colors">Installation</a>
+          </div>
+        </div>
+      </footer>
+    </div>
+  );
+}
+
+===== FICHIER: src/components/AdvancedPanel.tsx =====
+import { useState } from 'react';
+import { EXTRA_OPTIONS, cleanExtras, loadExtras, saveExtras, type ExtraValue } from '../utils/extraOptions';
+
+const field = 'rounded-lg bg-neutral-900 text-neutral-100 border border-neutral-700 px-2 py-1 text-sm';
+
+export function AdvancedPanel() {
+  const [values, setValues] = useState(loadExtras);
+  const apply = (next: Record<string, ExtraValue>) => { setValues(next); saveExtras(next); };
+  const set = (key: string, v: ExtraValue) => apply({ ...values, [key]: v });
+
+  const exportJson = () => {
+    const url = URL.createObjectURL(new Blob([JSON.stringify(values, null, 2)], { type: 'application/json' }));
+    const a = Object.assign(document.createElement('a'), { href: url, download: 'ilot-avance.json' });
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+  const importJson = async (file?: File) => {
+    if (!file) return;
+    try {
+      apply(cleanExtras(JSON.parse(await file.text())));
+    } catch {
+      window.alert('Fichier JSON invalide');
+    }
+  };
+
+  return (
+    <section className="rounded-2xl border border-neutral-800 bg-neutral-950 p-5 text-neutral-100 space-y-4">
+      <div className="flex flex-wrap items-center gap-2 justify-between">
+        <h2 className="text-lg font-semibold">Configuration avancée</h2>
+        <div className="flex gap-2">
+          <button className={field} onClick={exportJson}>Exporter</button>
+          <label className={`${field} cursor-pointer`}>Importer
+            <input type="file" accept=".json" className="hidden" onChange={(e) => importJson(e.target.files?.[0])} />
+          </label>
+          <button className={field} onClick={() => apply(cleanExtras({}))}>Réinitialiser</button>
+        </div>
+      </div>
+      <div className="grid gap-4 md:grid-cols-2">
+        {[...new Set(EXTRA_OPTIONS.map((o) => o.group))].map((group) => (
+          <fieldset key={group} className="rounded-xl border border-neutral-800 p-3 space-y-2">
+            <legend className="px-1 text-sm text-neutral-400">{group}</legend>
+            {EXTRA_OPTIONS.filter((o) => o.group === group).map((o) => (
+              <label key={o.key} className="flex items-center justify-between gap-3 text-sm">
+                <span>{o.label}</span>
+                {o.choices ? (
+                  <select className={field} value={String(values[o.key])} onChange={(e) => set(o.key, e.target.value)}>
+                    {o.choices.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+                  </select>
+                ) : typeof o.value === 'boolean' ? (
+                  <input type="checkbox" checked={Boolean(values[o.key])} onChange={(e) => set(o.key, e.target.checked)} />
+                ) : (
+                  <input className={`${field} ${typeof o.value === 'number' ? 'w-20' : 'w-56'}`}
+                    type={typeof o.value === 'number' ? 'number' : 'text'} min={o.min} max={o.max}
+                    value={String(values[o.key])}
+                    onChange={(e) => set(o.key, typeof o.value === 'number' ? Number(e.target.value) : e.target.value)}
+                    onBlur={() => apply(cleanExtras(values))} />
+                )}
+              </label>
+            ))}
+          </fieldset>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+===== FICHIER: src/components/CodeInspector.tsx =====
+import { Check, Copy, Download, FileCode2 } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import type { IslandConfig } from '../types/island';
+import {EXTENSION_UUID} from '../utils/extensionGenerator';
+import { generateAllExtensionFiles } from '../utils/upgrades';
+
+interface CodeInspectorProps {
+  config: IslandConfig;
+  onDownload: () => void;
+  isDownloading: boolean;
+}
+
+export function CodeInspector({ config, onDownload, isDownloading }: CodeInspectorProps) {
+  const files = useMemo(() => generateAllExtensionFiles(config), [config]);
+  const [selectedPath, setSelectedPath] = useState(files[0].path);
+  const [copiedPath, setCopiedPath] = useState<string | null>(null);
+
+  const activeFile = files.find((f) => f.path === selectedPath) ?? files[0];
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(activeFile.content);
+      setCopiedPath(activeFile.path);
+      window.setTimeout(() => setCopiedPath(null), 1800);
+    } catch {
+      // Fallback ignored cleanly in restricted contexts
+    }
+  };
+
+  return (
+    <section id="fichiers" className="border-t border-white/[0.07] py-20 sm:py-24">
+      <div className="mx-auto max-w-[1200px] px-5 sm:px-8">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between pb-10">
+          <div>
+            <p className="text-xs font-medium text-[#98989D] mb-2">
+              {EXTENSION_UUID} · {files.length} fichiers prêts pour GNOME {config.gnomeVersion}
+            </p>
+            <h2 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-[#F5F5F7]">
+              Code source généré
+            </h2>
+          </div>
+
+          <button
+            type="button"
+            onClick={onDownload}
+            disabled={isDownloading}
+            className="inline-flex items-center gap-2 self-start sm:self-auto rounded-full bg-[#0A84FF] px-5 py-2.5 text-xs font-semibold text-white whitespace-nowrap shrink-0 transition-colors hover:bg-[#1E8FFF] disabled:opacity-60 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+          >
+            <Download className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>{isDownloading ? 'Création de l’archive…' : 'Télécharger l’archive ZIP'}</span>
+          </button>
+        </div>
+
+        {/* Single-elevation IDE window */}
+        <div className="overflow-hidden rounded-2xl bg-[#0D0D10] ring-1 ring-white/[0.09]">
+          {/* File list + Code area */}
+          <div className="grid grid-cols-1 lg:grid-cols-12">
+            {/* Sidebar file tree */}
+            <div
+              role="tablist"
+              aria-label="Fichiers de l'extension"
+              className="lg:col-span-3 border-b lg:border-b-0 lg:border-r border-white/[0.07] bg-[#0B0B0D] p-2 flex lg:flex-col gap-1 overflow-x-auto"
+            >
+              {files.map((file) => {
+                const active = file.path === activeFile.path;
+                const displayName = file.filename.endsWith('.gschema.xml')
+                  ? 'ilot.gschema.xml'
+                  : file.filename;
+                return (
+                  <button
+                    key={file.path}
+                    role="tab"
+                    type="button"
+                    title={file.path}
+                    aria-selected={active}
+                    onClick={() => setSelectedPath(file.path)}
+                    className={`flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-left text-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0A84FF] ${
+                      active
+                        ? 'bg-white/[0.11] text-[#F5F5F7] font-medium'
+                        : 'text-[#98989D] hover:bg-white/[0.05] hover:text-[#D1D1D6]'
+                    }`}
+                  >
+                    <FileCode2 className="h-3.5 w-3.5 shrink-0 opacity-75" aria-hidden="true" />
+                    <span className="font-mono">{displayName}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Code viewport */}
+            <div className="lg:col-span-9 flex flex-col min-w-0">
+              <div className="flex items-center justify-between gap-4 border-b border-white/[0.07] px-5 py-3">
+                <div className="min-w-0">
+                  <p className="font-mono text-xs font-medium text-[#F5F5F7] truncate">
+                    {activeFile.path}
+                  </p>
+                  <p className="text-xs text-[#98989D] truncate mt-0.5">
+                    {activeFile.description}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleCopy}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-white/[0.08] px-3 py-1.5 text-xs font-medium text-[#F5F5F7] hover:bg-white/[0.15] transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0A84FF]"
+                >
+                  {copiedPath === activeFile.path ? (
+                    <>
+                      <Check className="h-3.5 w-3.5 text-[#30D158]" aria-hidden="true" />
+                      <span>Copié</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Copier</span>
+                    </>
+                  )}
+                </button>
+              </div>
+
+              <pre className="studio-scroll max-h-[460px] overflow-auto p-5 text-[12.5px] leading-relaxed font-mono text-[#E5E5EA]">
+                <code>{activeFile.content}</code>
+              </pre>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+===== FICHIER: src/components/Configurator.tsx =====
+import {
+  Download,
+  Layers,
+  Palette,
+  RotateCcw,
+  SlidersHorizontal,
+  Sparkles,
+  Type,
+  Upload,
+} from 'lucide-react';
+import type { ChangeEvent } from 'react';
+import { useRef, useState } from 'react';
+import type {
+  ClockFormat,
+  DefaultTabId,
+  ExtensionPresetId,
+  FontFamilyId,
+  FontWeightId,
+  IdleContentMode,
+  IslandConfig,
+  IslandModules,
+  LetterSpacingId,
+  MediaIndicatorMode,
+} from '../types/island';
+import {
+  ACCENT_COLORS,
+  ANIMATION_CURVES,
+  FONT_FAMILIES,
+  FONT_WEIGHT_OPTIONS,
+  GNOME_VERSIONS,
+  LETTER_SPACING_OPTIONS,
+  PRESET_CONFIGS,
+  SURFACE_COLORS,
+  TIMER_PRESET_MINUTES,
+  sanitizeConfig,
+} from '../utils/configValidation';
+
+interface ConfiguratorProps {
+  config: IslandConfig;
+  onChange: (patch: Partial<IslandConfig>) => void;
+  onToggleModule: (key: keyof IslandModules) => void;
+  onApplyPreset: (presetId: ExtensionPresetId) => void;
+  onReset: () => void;
+}
+
+type SettingsTab = 'appearance' | 'typography' | 'behavior' | 'animation' | 'modules';
+
+const SETTINGS_TABS: Array<{ id: SettingsTab; label: string; icon: typeof Palette }> = [
+  { id: 'appearance', label: 'Apparence', icon: Palette },
+  { id: 'typography', label: 'Typographie', icon: Type },
+  { id: 'behavior', label: 'Comportement', icon: SlidersHorizontal },
+  { id: 'animation', label: 'Animation', icon: Sparkles },
+  { id: 'modules', label: 'Modules', icon: Layers },
+];
+
+const MODULE_LABELS: Array<{ key: keyof IslandModules; title: string; detail: string; gnomeIncluded: boolean }> = [
+  {
+    key: 'media',
+    title: 'Lecteur média MPRIS',
+    detail: 'Pochette, barre de progression et contrôles Spotify, Firefox, VLC, Rhythmbox',
+    gnomeIncluded: true,
+  },
+  {
+    key: 'timer',
+    title: 'Minuteur rapide',
+    detail: 'Anneau circulaire ambre, préréglages 1 à 45 min et alerte GNOME',
+    gnomeIncluded: true,
+  },
+  {
+    key: 'notifications',
+    title: 'Notifications en direct',
+    detail: 'Signale les notifications GNOME entrantes dans l’îlot avec aperçu et pastille non lue',
+    gnomeIncluded: true,
+  },
+  {
+    key: 'osd',
+    title: 'Audio et luminosité (OSD)',
+    detail: 'Remplace les pop-ups GNOME volume/luminosité par une jauge fluide (molette incluse)',
+    gnomeIncluded: true,
+  },
+  {
+    key: 'shelf',
+    title: 'Étagère de fichiers',
+    detail: 'Zone de dépôt façon AirDrop (glisser-déposer Nautilus ou coller depuis le presse-papiers)',
+    gnomeIncluded: true,
+  },
+];
+
+function SwitchRow({
+  id,
+  title,
+  detail,
+  checked,
+  accentColor = '#0A84FF',
+  onToggle,
+}: {
+  id: string;
+  title: string;
+  detail: string;
+  checked: boolean;
+  accentColor?: string;
+  onToggle: () => void;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-4 py-3.5">
+      <div className="min-w-0">
+        <p className="text-[13.5px] font-medium text-[#F5F5F7]">{title}</p>
+        <p className="text-xs text-[#98989D] mt-0.5 leading-snug">{detail}</p>
+      </div>
+      <button
+        id={id}
+        type="button"
+        role="switch"
+        aria-checked={checked}
+        aria-label={title}
+        onClick={onToggle}
+        className="relative h-6 w-11 shrink-0 rounded-full transition-colors duration-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0A84FF]"
+        style={{ backgroundColor: checked ? accentColor : 'rgba(255,255,255,0.14)' }}
+      >
+        <span
+          className={`block h-5 w-5 rounded-full bg-white shadow-sm transition-transform duration-200 ${
+            checked ? 'translate-x-[22px]' : 'translate-x-[2px]'
+          }`}
+        />
+      </button>
+    </div>
+  );
+}
+
+function SliderField({
+  label,
+  value,
+  displayValue,
+  min,
+  max,
+  step = 1,
+  onChange,
+}: {
+  label: string;
+  value: number;
+  displayValue: string;
+  min: number;
+  max: number;
+  step?: number;
+  onChange: (value: number) => void;
+}) {
+  return (
+    <label className="block space-y-2">
+      <span className="flex items-center justify-between text-xs">
+        <span className="font-medium text-[#E5E5EA]">{label}</span>
+        <span className="text-[#98989D] tabular-nums">{displayValue}</span>
+      </span>
+      <input
+        type="range"
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        onChange={(e) => onChange(Number(e.target.value))}
+        className="apple-slider w-full"
+      />
+    </label>
+  );
+}
+
+export function Configurator({
+  config,
+  onChange,
+  onToggleModule,
+  onApplyPreset,
+  onReset,
+}: ConfiguratorProps) {
+  const [activeTab, setActiveTab] = useState<SettingsTab>('appearance');
+  const [importNotice, setImportNotice] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const fontMeta = FONT_FAMILIES[config.fontFamily];
+  const weightMeta = FONT_WEIGHT_OPTIONS[config.fontWeight];
+  const spacingMeta = LETTER_SPACING_OPTIONS[config.letterSpacing];
+
+  const handleExportJson = () => {
+    const blob = new Blob([JSON.stringify(config, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'ilot-configuration.json';
+    a.click();
+    URL.revokeObjectURL(url);
+    setImportNotice('Configuration exportée en JSON.');
+    window.setTimeout(() => setImportNotice(null), 3000);
+  };
+
+  const handleImportJson = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text) as Partial<IslandConfig>;
+      onChange(sanitizeConfig(parsed));
+      setImportNotice('Configuration importée avec succès.');
+    } catch {
+      setImportNotice('Fichier JSON invalide.');
+    }
+    window.setTimeout(() => setImportNotice(null), 3500);
+  };
+
+  return (
+    <section
+      id="personnaliser"
+      className="border-t border-white/[0.07] py-20 sm:py-24"
+    >
+      <div className="mx-auto max-w-[1200px] px-5 sm:px-8">
+        {/* Section header */}
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between pb-10 border-b border-white/[0.07]">
+          <div>
+            <p className="text-xs font-medium text-[#98989D] mb-2">
+              Réglages Système · Synchronisés en direct avec l’extension v12
+            </p>
+            <h2 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-[#F5F5F7]">
+              Personnalisez chaque détail
+            </h2>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="application/json"
+              className="hidden"
+              onChange={handleImportJson}
+            />
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium text-[#D1D1D6] ring-1 ring-white/[0.1] hover:bg-white/[0.06] hover:text-white transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Importer</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleExportJson}
+              className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium text-[#D1D1D6] ring-1 ring-white/[0.1] hover:bg-white/[0.06] hover:text-white transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <Download className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Exporter</span>
+            </button>
+            <button
+              type="button"
+              onClick={onReset}
+              className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium text-[#D1D1D6] ring-1 ring-white/[0.1] hover:bg-white/[0.06] hover:text-white transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Réinitialiser</span>
+            </button>
+          </div>
+        </div>
+
+        {importNotice && (
+          <p role="status" className="mt-4 text-xs font-medium text-[#30D158]">
+            {importNotice}
+          </p>
+        )}
+
+        {/* Presets row */}
+        <div className="grid grid-cols-1 gap-3 py-7 sm:grid-cols-3 border-b border-white/[0.07]">
+          {(Object.keys(PRESET_CONFIGS) as ExtensionPresetId[]).map((presetId) => {
+            const preset = PRESET_CONFIGS[presetId];
+            const isMatch =
+              config.mode === preset.patch.mode &&
+              config.compactWidth === preset.patch.compactWidth &&
+              config.animationPreset === preset.patch.animationPreset &&
+              config.expandedWidth === preset.patch.expandedWidth;
+
+            return (
+              <button
+                key={presetId}
+                type="button"
+                onClick={() => onApplyPreset(presetId)}
+                className={`text-left rounded-2xl p-4 sm:p-5 transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0A84FF] ${
+                  isMatch
+                    ? 'bg-[#15161B] ring-1 ring-[#0A84FF]/70'
+                    : 'bg-[#0E0E11] ring-1 ring-white/[0.07] hover:bg-[#131317]'
+                }`}
+              >
+                <div className="flex items-baseline justify-between gap-2">
+                  <span className="font-display text-[15px] font-semibold text-[#F5F5F7]">
+                    {preset.label}
+                  </span>
+                  {isMatch && (
+                    <span className="text-[11px] font-medium text-[#0A84FF]">Actif</span>
+                  )}
+                </div>
+                <p className="mt-1 text-xs sm:text-[13px] text-[#98989D] leading-relaxed">
+                  {preset.summary}
+                </p>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* macOS System Settings style two-pane layout */}
+        <div className="mt-8 overflow-hidden rounded-2xl bg-[#0D0D10] ring-1 ring-white/[0.08] grid grid-cols-1 lg:grid-cols-12">
+          {/* Sidebar */}
+          <nav
+            role="tablist"
+            aria-label="Catégories de configuration"
+            className="lg:col-span-3 border-b lg:border-b-0 lg:border-r border-white/[0.07] bg-[#0A0A0D] p-2.5 flex lg:flex-col gap-1 overflow-x-auto"
+          >
+            {SETTINGS_TABS.map((tab) => {
+              const Icon = tab.icon;
+              const active = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  role="tab"
+                  type="button"
+                  aria-selected={active}
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-left text-[13px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0A84FF] ${
+                    active
+                      ? 'bg-[#0A84FF] text-white'
+                      : 'text-[#A1A1A6] hover:bg-white/[0.06] hover:text-[#F5F5F7]'
+                  }`}
+                >
+                  <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>{tab.label}</span>
+                </button>
+              );
+            })}
+          </nav>
+
+          {/* Content pane */}
+          <div className="lg:col-span-9 p-6 sm:p-8 space-y-8">
+            {activeTab === 'appearance' && (
+              <div className="space-y-8">
+                <div>
+                  <h3 className="font-display text-lg font-semibold text-[#F5F5F7]">
+                    Forme et géométrie
+                  </h3>
+                  <p className="text-xs text-[#98989D] mt-1">
+                    Ajustez les dimensions exactes rendues sur votre barre GNOME.
+                  </p>
+                </div>
+
+                {/* Anchor mode */}
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between pb-6 border-b border-white/[0.06]">
+                  <div>
+                    <p className="text-[13.5px] font-medium text-[#F5F5F7]">Ancrage dans la barre</p>
+                    <p className="text-xs text-[#98989D]">
+                      Encoche fusionnée au bord supérieur ou pilule flottante
+                    </p>
+                  </div>
+                  <div className="inline-flex rounded-lg bg-white/[0.06] p-1 self-start sm:self-auto">
+                    <button
+                      type="button"
+                      onClick={() => onChange({ mode: 'notch', topOffset: 0, earSize: Math.max(8, config.earSize || 12) })}
+                      className={`rounded-md px-3.5 py-1.5 text-xs font-medium whitespace-nowrap cursor-pointer transition-colors ${
+                        config.mode === 'notch'
+                          ? 'bg-[#F5F5F7] text-[#070708]'
+                          : 'text-[#A1A1A6] hover:text-white'
+                      }`}
+                    >
+                      Encoche collée
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onChange({ mode: 'pill', topOffset: Math.max(6, config.topOffset) })}
+                      className={`rounded-md px-3.5 py-1.5 text-xs font-medium whitespace-nowrap cursor-pointer transition-colors ${
+                        config.mode === 'pill'
+                          ? 'bg-[#F5F5F7] text-[#070708]'
+                          : 'text-[#A1A1A6] hover:text-white'
+                      }`}
+                    >
+                      Pilule flottante
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 gap-x-8 gap-y-6 sm:grid-cols-2">
+                  <SliderField
+                    label="Largeur compacte"
+                    value={config.compactWidth}
+                    displayValue={`${config.compactWidth} px`}
+                    min={50}
+                    max={280}
+                    step={2}
+                    onChange={(compactWidth) => onChange({ compactWidth })}
+                  />
+                  <SliderField
+                    label="Hauteur compacte"
+                    value={config.compactHeight}
+                    displayValue={`${config.compactHeight} px`}
+                    min={26}
+                    max={44}
+                    onChange={(compactHeight) => onChange({ compactHeight })}
+                  />
+                  <SliderField
+                    label="Largeur déployée"
+                    value={config.expandedWidth}
+                    displayValue={`${config.expandedWidth} px`}
+                    min={360}
+                    max={480}
+                    step={4}
+                    onChange={(expandedWidth) => onChange({ expandedWidth })}
+                  />
+                  <SliderField
+                    label="Rayon des angles"
+                    value={config.cornerRadius}
+                    displayValue={`${config.cornerRadius} px`}
+                    min={10}
+                    max={28}
+                    onChange={(cornerRadius) => onChange({ cornerRadius })}
+                  />
+                  {config.mode === 'notch' ? (
+                    <SliderField
+                      label="Courbure des oreilles"
+                      value={config.earSize}
+                      displayValue={`${config.earSize} px`}
+                      min={6}
+                      max={18}
+                      onChange={(earSize) => onChange({ earSize })}
+                    />
+                  ) : (
+                    <SliderField
+                      label="Marge supérieure"
+                      value={config.topOffset}
+                      displayValue={`${config.topOffset} px`}
+                      min={2}
+                      max={16}
+                      onChange={(topOffset) => onChange({ topOffset })}
+                    />
+                  )}
+                  <SliderField
+                    label="Décalage horizontal"
+                    value={config.horizontalOffset}
+                    displayValue={
+                      config.horizontalOffset === 0
+                        ? 'Centré'
+                        : `${config.horizontalOffset > 0 ? '+' : ''}${config.horizontalOffset} px`
+                    }
+                    min={-300}
+                    max={300}
+                    step={5}
+                    onChange={(horizontalOffset) => onChange({ horizontalOffset })}
+                  />
+                </div>
+
+                <div className="h-px bg-white/[0.06]" aria-hidden="true" />
+
+                {/* Surfaces & Colors */}
+                <div className="grid grid-cols-1 gap-8 sm:grid-cols-2">
+                  <div className="space-y-3">
+                    <p className="text-[13.5px] font-medium text-[#F5F5F7]">Finition de surface</p>
+                    <div className="flex flex-wrap gap-2">
+                      {SURFACE_COLORS.map((s) => {
+                        const selected = config.surfaceColor.toUpperCase() === s.value.toUpperCase();
+                        return (
+                          <button
+                            key={s.value}
+                            type="button"
+                            onClick={() => onChange({ surfaceColor: s.value })}
+                            className={`inline-flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium cursor-pointer transition-colors ${
+                              selected
+                                ? 'bg-white/[0.14] text-white ring-1 ring-white/40'
+                                : 'bg-white/[0.05] text-[#A1A1A6] hover:bg-white/[0.09] hover:text-white'
+                            }`}
+                          >
+                            <span
+                              className="h-3.5 w-3.5 rounded-full ring-1 ring-white/25"
+                              style={{ backgroundColor: s.value }}
+                              aria-hidden="true"
+                            />
+                            <span>{s.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="space-y-3">
+                    <p className="text-[13.5px] font-medium text-[#F5F5F7]">Couleur d’accentuation</p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {ACCENT_COLORS.map((color) => {
+                        const selected = config.accentColor.toUpperCase() === color.value.toUpperCase();
+                        return (
+                          <button
+                            key={color.value}
+                            type="button"
+                            onClick={() => onChange({ accentColor: color.value })}
+                            aria-label={color.label}
+                            title={color.label}
+                            className={`h-7 w-7 rounded-full transition-transform cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white ${
+                              selected
+                                ? 'scale-110 ring-2 ring-white ring-offset-2 ring-offset-[#0D0D10]'
+                                : 'hover:scale-105'
+                            }`}
+                            style={{ backgroundColor: color.value }}
+                          />
+                        );
+                      })}
+                      <label
+                        title="Couleur personnalisée"
+                        className="relative flex h-7 w-7 items-center justify-center rounded-full ring-1 ring-white/25 bg-white/[0.08] text-[10px] font-medium text-[#F5F5F7] cursor-pointer overflow-hidden"
+                      >
+                        +
+                        <input
+                          type="color"
+                          aria-label="Choisir une couleur personnalisée"
+                          value={config.accentColor}
+                          onChange={(e) => onChange({ accentColor: e.target.value.toUpperCase() })}
+                          className="absolute inset-0 opacity-0 cursor-pointer"
+                        />
+                      </label>
+                    </div>
+                  </div>
+                </div>
+
+                {config.mode === 'pill' && (
+                  <div className="space-y-4 pt-2">
+                    <SliderField
+                      label="Opacité du verre (pilule)"
+                      value={config.surfaceOpacity}
+                      displayValue={`${config.surfaceOpacity}%`}
+                      min={70}
+                      max={100}
+                      onChange={(surfaceOpacity) => onChange({ surfaceOpacity })}
+                    />
+                    <div className="divide-y divide-white/[0.06] border-t border-white/[0.06]">
+                      <SwitchRow
+                        id="toggle-border"
+                        title="Bordure spéculaire fine"
+                        detail="Reflet discret de 1px autour de la pilule flottante"
+                        checked={config.specularBorder}
+                        onToggle={() => onChange({ specularBorder: !config.specularBorder })}
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {activeTab === 'typography' && (
+              <div className="space-y-8">
+                <div>
+                  <h3 className="font-display text-lg font-semibold text-[#F5F5F7]">
+                    Typographie style Apple
+                  </h3>
+                  <p className="text-xs text-[#98989D] mt-1">
+                    Rendu optique façon San Francisco avec chiffres à chasse fixe. Sur Fedora, installez <code className="text-[#D1D1D6]">rsms-inter-fonts</code> pour un rendu identique.
+                  </p>
+                </div>
+
+                {/* Live typography sample card */}
+                <div
+                  className="rounded-2xl bg-[#000000] px-6 py-5 ring-1 ring-white/[0.08] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4"
+                  style={{
+                    fontFamily: fontMeta.cssStack,
+                    letterSpacing: spacingMeta.em,
+                  }}
+                >
+                  <div>
+                    <p
+                      className="text-[#FFFFFF] leading-tight"
+                      style={{
+                        fontSize: `${(16 * (config.fontScale / 100)).toFixed(1)}px`,
+                        fontWeight: weightMeta.heading,
+                      }}
+                    >
+                      Lumière d’hiver
+                    </p>
+                    <p
+                      className="text-[#8E8E93] mt-0.5"
+                      style={{
+                        fontSize: `${(12.5 * (config.fontScale / 100)).toFixed(1)}px`,
+                        fontWeight: weightMeta.body,
+                      }}
+                    >
+                      Hélène Marchand · {fontMeta.label}
+                    </p>
+                  </div>
+                  <p
+                    className={`text-[#F5F5F7] ${config.tabularNums ? 'tabular-nums' : ''}`}
+                    style={{
+                      fontSize: `${(26 * (config.fontScale / 100)).toFixed(1)}px`,
+                      fontWeight: weightMeta.clock,
+                    }}
+                  >
+                    09:41
+                  </p>
+                </div>
+
+                {/* Font selector cards */}
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  {(Object.keys(FONT_FAMILIES) as FontFamilyId[]).map((id) => {
+                    const font = FONT_FAMILIES[id];
+                    const selected = config.fontFamily === id;
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => onChange({ fontFamily: id })}
+                        className={`rounded-xl px-4 py-3.5 text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0A84FF] ${
+                          selected
+                            ? 'bg-[#17181F] ring-1 ring-[#0A84FF]/80'
+                            : 'bg-white/[0.03] ring-1 ring-white/[0.07] hover:bg-white/[0.06]'
+                        }`}
+                      >
+                        <div className="flex items-baseline justify-between gap-2">
+                          <span
+                            className="text-[15px] font-semibold text-[#F5F5F7]"
+                            style={{ fontFamily: font.cssStack }}
+                          >
+                            {font.label}
+                          </span>
+                          <span className="text-[10.5px] font-medium text-[#98989D]">
+                            {font.badge}
+                          </span>
+                        </div>
+                        <p className="mt-1 text-xs text-[#8E8E93] leading-snug">
+                          {font.description}
+                        </p>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="space-y-6">
+                  <SliderField
+                    label="Échelle du texte"
+                    value={config.fontScale}
+                    displayValue={`${config.fontScale}%`}
+                    min={85}
+                    max={120}
+                    step={1}
+                    onChange={(fontScale) => onChange({ fontScale })}
+                  />
+
+                  <div className="grid grid-cols-1 gap-6 sm:grid-cols-2">
+                    <div className="space-y-2">
+                      <p className="text-xs font-medium text-[#E5E5EA]">Graisse générale</p>
+                      <div className="flex rounded-lg bg-white/[0.06] p-1">
+                        {(Object.keys(FONT_WEIGHT_OPTIONS) as FontWeightId[]).map((w) => (
+                          <button
+                            key={w}
+                            type="button"
+                            onClick={() => onChange({ fontWeight: w })}
+                            className={`flex-1 rounded-md py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                              config.fontWeight === w
+                                ? 'bg-[#F5F5F7] text-[#070708]'
+                                : 'text-[#A1A1A6] hover:text-white'
+                            }`}
+                          >
+                            {FONT_WEIGHT_OPTIONS[w].label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="space-y-2">
+                      <p className="text-xs font-medium text-[#E5E5EA]">Espacement optique</p>
+                      <div className="flex rounded-lg bg-white/[0.06] p-1">
+                        {(Object.keys(LETTER_SPACING_OPTIONS) as LetterSpacingId[]).map((sp) => (
+                          <button
+                            key={sp}
+                            type="button"
+                            onClick={() => onChange({ letterSpacing: sp })}
+                            className={`flex-1 rounded-md py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                              config.letterSpacing === sp
+                                ? 'bg-[#F5F5F7] text-[#070708]'
+                                : 'text-[#A1A1A6] hover:text-white'
+                            }`}
+                          >
+                            {LETTER_SPACING_OPTIONS[sp].label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="divide-y divide-white/[0.06] border-t border-white/[0.06]">
+                  <SwitchRow
+                    id="toggle-tabular"
+                    title="Chiffres à chasse fixe (tabular-nums)"
+                    detail="Évite que l’horloge et le minuteur ne bougent d’un pixel chaque seconde"
+                    checked={config.tabularNums}
+                    onToggle={() => onChange({ tabularNums: !config.tabularNums })}
+                  />
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'behavior' && (
+              <div className="space-y-8">
+                <div>
+                  <h3 className="font-display text-lg font-semibold text-[#F5F5F7]">
+                    Comportement et affichage
+                  </h3>
+                  <p className="text-xs text-[#98989D] mt-1">
+                    Définissez ce que l’îlot affiche au repos et comment il réagit à la souris.
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 gap-6 sm:grid-cols-2">
+                  <div className="space-y-2 sm:col-span-2">
+                    <p className="text-xs font-medium text-[#E5E5EA]">Contenu au repos</p>
+                    <div className="flex flex-wrap sm:flex-nowrap rounded-lg bg-white/[0.06] p-1 gap-1 sm:gap-0">
+                      {([
+                        { id: 'ambient', label: 'Présence' },
+                        { id: 'wave', label: 'Onde' },
+                        { id: 'dot', label: 'Orbe' },
+                        { id: 'clock', label: 'Heure' },
+                        { id: 'minimal', label: 'Vide' },
+                      ] as Array<{ id: IdleContentMode; label: string }>).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => onChange({ idleContent: opt.id })}
+                          className={`flex-1 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                            config.idleContent === opt.id
+                              ? 'bg-[#F5F5F7] text-[#070708]'
+                              : 'text-[#A1A1A6] hover:text-white'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <p className="text-xs font-medium text-[#E5E5EA]">Format de l’horloge</p>
+                    <div className="flex rounded-lg bg-white/[0.06] p-1">
+                      {([
+                        { id: '24h', label: '24 heures' },
+                        { id: '12h', label: '12 heures (AM/PM)' },
+                      ] as Array<{ id: ClockFormat; label: string }>).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => onChange({ clockFormat: opt.id })}
+                          className={`flex-1 rounded-md py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                            config.clockFormat === opt.id
+                              ? 'bg-[#F5F5F7] text-[#070708]'
+                              : 'text-[#A1A1A6] hover:text-white'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <p className="text-xs font-medium text-[#E5E5EA]">Onglet par défaut à l’ouverture</p>
+                    <div className="flex rounded-lg bg-white/[0.06] p-1">
+                      {([
+                        { id: 'media', label: 'Média' },
+                        { id: 'timer', label: 'Minuteur' },
+                      ] as Array<{ id: DefaultTabId; label: string }>).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => onChange({ defaultTab: opt.id })}
+                          className={`flex-1 rounded-md py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                            config.defaultTab === opt.id
+                              ? 'bg-[#F5F5F7] text-[#070708]'
+                              : 'text-[#A1A1A6] hover:text-white'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <p className="text-xs font-medium text-[#E5E5EA]">Indicateur média compact</p>
+                    <div className="flex rounded-lg bg-white/[0.06] p-1">
+                      {([
+                        { id: 'equalizer', label: 'Égaliseur' },
+                        { id: 'art-only', label: 'Pochette' },
+                        { id: 'minimal', label: 'Titre seul' },
+                      ] as Array<{ id: MediaIndicatorMode; label: string }>).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => onChange({ mediaIndicator: opt.id })}
+                          className={`flex-1 rounded-md py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                            config.mediaIndicator === opt.id
+                              ? 'bg-[#F5F5F7] text-[#070708]'
+                              : 'text-[#A1A1A6] hover:text-white'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <SliderField
+                    label="Délai d’ouverture au survol"
+                    value={config.hoverDelayMs}
+                    displayValue={`${config.hoverDelayMs} ms`}
+                    min={0}
+                    max={500}
+                    step={20}
+                    onChange={(hoverDelayMs) => onChange({ hoverDelayMs })}
+                  />
+
+                  <SliderField
+                    label="Fermeture automatique"
+                    value={config.autoCollapseSec}
+                    displayValue={config.autoCollapseSec === 0 ? 'Désactivée' : `${config.autoCollapseSec} s`}
+                    min={0}
+                    max={15}
+                    step={1}
+                    onChange={(autoCollapseSec) => onChange({ autoCollapseSec })}
+                  />
+                </div>
+
+                <div className="divide-y divide-white/[0.06] border-t border-white/[0.06]">
+                  <SwitchRow
+                    id="toggle-hover"
+                    title="Ouvrir au survol"
+                    detail="Déplie l’îlot dès que le curseur s’y arrête"
+                    checked={config.expandOnHover}
+                    onToggle={() => onChange({ expandOnHover: !config.expandOnHover })}
+                  />
+                  <SwitchRow
+                    id="toggle-seconds"
+                    title="Afficher les secondes dans l’horloge"
+                    detail="Ajoute les secondes à côté des heures et minutes"
+                    checked={config.showSeconds}
+                    onToggle={() => onChange({ showSeconds: !config.showSeconds })}
+                  />
+                  <SwitchRow
+                    id="toggle-compact-title"
+                    title="Afficher le titre en mode compact"
+                    detail="Montre le nom du morceau dans la barre repliée"
+                    checked={config.compactShowTitle}
+                    onToggle={() => onChange({ compactShowTitle: !config.compactShowTitle })}
+                  />
+                  <SwitchRow
+                    id="toggle-clock"
+                    title="Masquer l’horloge native GNOME"
+                    detail="Recommandé quand l’îlot est centré : évite que la date et l’heure dépassent derrière"
+                    checked={config.hideClockOnBar}
+                    onToggle={() => onChange({ hideClockOnBar: !config.hideClockOnBar })}
+                  />
+                  <SwitchRow
+                    id="toggle-fullscreen"
+                    title="Masquer en plein écran"
+                    detail="Disparaît automatiquement lors de la lecture de vidéos ou jeux"
+                    checked={config.hideOnFullscreen}
+                    onToggle={() => onChange({ hideOnFullscreen: !config.hideOnFullscreen })}
+                  />
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'animation' && (
+              <div className="space-y-8">
+                <div>
+                  <h3 className="font-display text-lg font-semibold text-[#F5F5F7]">
+                    Animation et minuteur
+                  </h3>
+                  <p className="text-xs text-[#98989D] mt-1">
+                    Calibrez la physique Clutter et la durée de votre minuteur par défaut.
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  {(Object.keys(ANIMATION_CURVES) as Array<keyof typeof ANIMATION_CURVES>).map(
+                    (key) => {
+                      const curve = ANIMATION_CURVES[key];
+                      const selected = config.animationPreset === key;
+                      return (
+                        <button
+                          key={key}
+                          type="button"
+                          onClick={() => onChange({ animationPreset: key })}
+                          className={`rounded-xl px-4 py-3.5 text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0A84FF] ${
+                            selected
+                              ? 'bg-[#17181F] ring-1 ring-[#0A84FF]/80'
+                              : 'bg-white/[0.03] ring-1 ring-white/[0.07] hover:bg-white/[0.06]'
+                          }`}
+                        >
+                          <p className="text-[13.5px] font-medium text-[#F5F5F7]">{curve.label}</p>
+                          <p className="mt-1 text-xs text-[#98989D] leading-snug">
+                            {curve.description}
+                          </p>
+                        </button>
+                      );
+                    }
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 gap-x-8 gap-y-6 sm:grid-cols-2">
+                  <SliderField
+                    label="Durée de transition"
+                    value={config.animationDurationMs}
+                    displayValue={`${config.animationDurationMs} ms`}
+                    min={180}
+                    max={700}
+                    step={20}
+                    onChange={(animationDurationMs) => onChange({ animationDurationMs })}
+                  />
+
+                  <div className="space-y-2">
+                    <p className="text-xs font-medium text-[#E5E5EA]">Minuteur par défaut</p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {TIMER_PRESET_MINUTES.map((min) => (
+                        <button
+                          key={min}
+                          type="button"
+                          onClick={() => onChange({ defaultTimerMin: min })}
+                          className={`rounded-lg px-3 py-1.5 text-xs font-medium cursor-pointer transition-colors tabular-nums ${
+                            config.defaultTimerMin === min
+                              ? 'bg-[#FF9F0A] text-[#070708]'
+                              : 'bg-white/[0.06] text-[#D1D1D6] hover:bg-white/[0.12]'
+                          }`}
+                        >
+                          {min} min
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <label htmlFor="gnome-version-select" className="block text-xs font-medium text-[#E5E5EA]">
+                      Version GNOME / Fedora cible
+                    </label>
+                    <select
+                      id="gnome-version-select"
+                      value={config.gnomeVersion}
+                      onChange={(e) =>
+                        onChange({ gnomeVersion: e.target.value as IslandConfig['gnomeVersion'] })
+                      }
+                      className="w-full rounded-lg bg-[#141418] px-3.5 py-2 text-[13px] text-[#F5F5F7] ring-1 ring-white/[0.12] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0A84FF] cursor-pointer"
+                    >
+                      {GNOME_VERSIONS.map((v) => (
+                        <option key={v.value} value={v.value} className="bg-[#111114] text-[#F5F5F7]">
+                          GNOME {v.value} · {v.fedoraLabel}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div className="divide-y divide-white/[0.06] border-t border-white/[0.06]">
+                  <SwitchRow
+                    id="toggle-eq"
+                    title="Animer l’égaliseur audio"
+                    detail="Fait onduler les 4 barres pendant la lecture MPRIS"
+                    checked={config.animateEqualizer}
+                    onToggle={() => onChange({ animateEqualizer: !config.animateEqualizer })}
+                  />
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'modules' && (
+              <div className="space-y-6">
+                <div className="flex items-baseline justify-between gap-2">
+                  <div>
+                    <h3 className="font-display text-lg font-semibold text-[#F5F5F7]">
+                      Modules inclus
+                    </h3>
+                    <p className="text-xs text-[#98989D] mt-1">
+                      Les 5 modules et fonctions avancées ci-dessous sont compilés nativement dans l’extension GNOME v12.
+                    </p>
+                  </div>
+                  <span className="text-xs font-medium text-[#98989D] tabular-nums shrink-0">
+                    {Object.values(config.modules).filter(Boolean).length} / 5 actifs
+                  </span>
+                </div>
+
+                <div className="divide-y divide-white/[0.06] border-t border-white/[0.06]">
+                  {MODULE_LABELS.map((mod) => {
+                    const enabled = config.modules[mod.key];
+                    return (
+                      <SwitchRow
+                        key={mod.key}
+                        id={`mod-${mod.key}`}
+                        title={mod.title}
+                        detail={mod.detail}
+                        checked={enabled}
+                        accentColor="#30D158"
+                        onToggle={() => onToggleModule(mod.key)}
+                      />
+                    );
+                  })}
+                </div>
+
+                <div className="pt-4 space-y-2 border-t border-white/[0.06]">
+                  <p className="text-xs font-semibold text-[#E5E5EA]">Fonctions avancées Apple</p>
+                  <div className="divide-y divide-white/[0.06]">
+                    <SwitchRow
+                      id="toggle-adaptive-color"
+                      title="Couleur adaptative de la pochette"
+                      detail="Teinte dynamiquement l’onde audio et la lentille selon l’album en cours"
+                      checked={config.adaptiveAlbumColor}
+                      onToggle={() => onChange({ adaptiveAlbumColor: !config.adaptiveAlbumColor })}
+                    />
+                    <SwitchRow
+                      id="toggle-privacy-bt"
+                      title="Micro / caméra & Bluetooth (AirPods)"
+                      detail="Points de confidentialité orange/vert, muet rapide et alerte batterie casque"
+                      checked={config.privacyIndicators}
+                      onToggle={() => onChange({ privacyIndicators: !config.privacyIndicators })}
+                    />
+                    <SwitchRow
+                      id="toggle-live-activities"
+                      title="Activités en direct (Batterie, Capture, Pomodoro)"
+                      detail="Alerte charge/batterie faible, indicateur enregistrement d’écran et cycles Focus"
+                      checked={config.liveActivities}
+                      onToggle={() => onChange({ liveActivities: !config.liveActivities })}
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+===== FICHIER: src/components/DesktopPreview.tsx =====
+import {
+  BatteryCharging,
+  Bell,
+  Clock,
+  FolderOpen,
+  Maximize2,
+  Minimize2,
+  Music2,
+  SlidersHorizontal,
+  Terminal,
+  Volume2,
+  Wifi,
+} from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import type { DemoTrack, IslandConfig, IslandState, ShelfFile, WallpaperId } from '../types/island';
+import { formatClock } from '../utils/configValidation';
+import { DynamicIsland } from './DynamicIsland';
+
+const WALLPAPERS: Record<WallpaperId, { src: string; label: string }> = {
+  aurora: {
+    src: '/src/assets/images/wallpaper_aurora_dark_1798019620330.jpg',
+    label: 'Soie obsidienne',
+  },
+  fedora: {
+    src: '/src/assets/images/wallpaper_fedora_alpine_1798019620323.jpg',
+    label: 'Alpes Fedora',
+  },
+  titanium: {
+    src: '/src/assets/images/wallpaper_titanium_wave_1798019619206.jpg',
+    label: 'Titane noir',
+  },
+};
+
+const STATE_TABS: Array<{ id: IslandState; label: string }> = [
+  { id: 'idle', label: 'Repos' },
+  { id: 'media', label: 'Musique' },
+  { id: 'timer', label: 'Minuteur' },
+  { id: 'notification', label: 'Notification' },
+  { id: 'osd', label: 'Audio & écran' },
+  { id: 'shelf', label: 'Étagère' },
+];
+
+const DEMO_TRACKS: DemoTrack[] = [
+  {
+    id: 't1',
+    title: 'Lumière d’hiver',
+    artist: 'Hélène Marchand',
+    album: 'Prisme nocturne',
+    durationSec: 238,
+    source: 'Spotify · MPRIS',
+  },
+  {
+    id: 't2',
+    title: 'Horizon alpin',
+    artist: 'Atelier Nord',
+    album: 'Altitude',
+    durationSec: 204,
+    source: 'Firefox · MPRIS',
+  },
+  {
+    id: 't3',
+    title: 'Verre dépoli',
+    artist: 'Claire Moreau',
+    album: 'Silence',
+    durationSec: 265,
+    source: 'Rhythmbox · MPRIS',
+  },
+];
+
+interface DesktopPreviewProps {
+  config: IslandConfig;
+  onChangeWallpaper: (wallpaper: WallpaperId) => void;
+}
+
+export function DesktopPreview({ config, onChangeWallpaper }: DesktopPreviewProps) {
+  const [activeState, setActiveState] = useState<IslandState>('media');
+  const [expanded, setExpanded] = useState(true);
+  const [wallpaperFailed, setWallpaperFailed] = useState<Record<string, boolean>>({});
+
+  // Live clock
+  const [clockText, setClockText] = useState(() =>
+    formatClock(new Date(), config.clockFormat, config.showSeconds)
+  );
+  const hoverTimerRef = useRef<number | null>(null);
+  const collapseTimerRef = useRef<number | null>(null);
+
+  // Media player state
+  const [trackIdx, setTrackIdx] = useState(0);
+  const [isPlaying, setIsPlaying] = useState(true);
+  const [trackProgressSec, setTrackProgressSec] = useState(74);
+
+  // Timer state
+  const [timerDurationSec, setTimerDurationSec] = useState(config.defaultTimerMin * 60);
+  const [timerSec, setTimerSec] = useState(config.defaultTimerMin * 60);
+  const [timerRunning, setTimerRunning] = useState(false);
+
+  // OSD state
+  const [volume, setVolume] = useState(64);
+  const [brightness, setBrightness] = useState(84);
+
+  // Notification state
+  const [notificationDismissed, setNotificationDismissed] = useState(false);
+
+  // Shelf state
+  const [shelfFiles, setShelfFiles] = useState<ShelfFile[]>([
+    { id: 'init-1', name: 'capture-gnome.png', sizeLabel: '1,2 Mo', kind: 'image' },
+    { id: 'init-2', name: 'ilot-config.json', sizeLabel: '4 Ko', kind: 'code' },
+  ]);
+
+  const currentTrack = DEMO_TRACKS[trackIdx];
+
+  useEffect(() => {
+    setClockText(formatClock(new Date(), config.clockFormat, config.showSeconds));
+  }, [config.clockFormat, config.showSeconds]);
+
+  useEffect(() => {
+    if (!timerRunning) {
+      setTimerDurationSec(config.defaultTimerMin * 60);
+      setTimerSec(config.defaultTimerMin * 60);
+    }
+  }, [config.defaultTimerMin, timerRunning]);
+
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      setClockText(formatClock(new Date(), config.clockFormat, config.showSeconds));
+      if (isPlaying) {
+        setTrackProgressSec((prev) => {
+          if (prev + 1 >= currentTrack.durationSec) return 0;
+          return prev + 1;
+        });
+      }
+      if (timerRunning) {
+        setTimerSec((prev) => {
+          if (prev <= 1) {
+            setTimerRunning(false);
+            return 0;
+          }
+          return prev - 1;
+        });
+      }
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [isPlaying, timerRunning, currentTrack.durationSec, config.clockFormat, config.showSeconds]);
+
+  useEffect(() => {
+    return () => {
+      if (hoverTimerRef.current) window.clearTimeout(hoverTimerRef.current);
+      if (collapseTimerRef.current) window.clearTimeout(collapseTimerRef.current);
+    };
+  }, []);
+
+  const handleSelectState = (next: IslandState) => {
+    setActiveState(next);
+    setExpanded(true);
+    if (next === 'notification') {
+      setNotificationDismissed(false);
+    }
+  };
+
+  const handleHoverChange = (hovering: boolean) => {
+    if (hoverTimerRef.current) {
+      window.clearTimeout(hoverTimerRef.current);
+      hoverTimerRef.current = null;
+    }
+    if (collapseTimerRef.current) {
+      window.clearTimeout(collapseTimerRef.current);
+      collapseTimerRef.current = null;
+    }
+    if (hovering && config.expandOnHover) {
+      hoverTimerRef.current = window.setTimeout(() => {
+        setExpanded(true);
+      }, config.hoverDelayMs);
+    } else if (!hovering && config.autoCollapseSec > 0) {
+      collapseTimerRef.current = window.setTimeout(() => {
+        setExpanded(false);
+      }, config.autoCollapseSec * 1000);
+    }
+  };
+
+  const wallpaper = WALLPAPERS[config.wallpaper];
+  const brightnessFilter = 0.65 + (brightness / 100) * 0.4;
+
+  return (
+    <div className="w-full">
+      {/* MacBook Pro style display frame */}
+      <div className="relative mx-auto rounded-[28px] bg-[#161619] p-2.5 sm:p-3 shadow-[0_32px_90px_rgba(0,0,0,0.75)] ring-1 ring-white/[0.12]">
+        {/* Inner screen */}
+        <div
+          className="relative aspect-[16/9] min-h-[340px] sm:min-h-[420px] w-full overflow-hidden rounded-[20px] bg-[#07080D] ring-1 ring-black"
+        >
+          {/* Wallpaper */}
+          {!wallpaperFailed[config.wallpaper] ? (
+            <img
+              src={wallpaper.src}
+              alt={`Fond d'écran ${wallpaper.label}`}
+              referrerPolicy="no-referrer"
+              onError={() =>
+                setWallpaperFailed((prev) => ({ ...prev, [config.wallpaper]: true }))
+              }
+              className="absolute inset-0 h-full w-full object-cover transition-all duration-300"
+              style={{ filter: `brightness(${brightnessFilter.toFixed(2)})` }}
+            />
+          ) : (
+            <div className="absolute inset-0 bg-gradient-to-br from-[#0B1220] via-[#080A10] to-[#111520]" />
+          )}
+
+          {/* Subtle top scrim for GNOME bar readability */}
+          <div
+            className="pointer-events-none absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-black/60 via-black/25 to-transparent"
+            aria-hidden="true"
+          />
+
+          {/* GNOME Top Bar */}
+          <div className="relative z-20 flex h-8 items-center justify-between px-4 text-[11px] font-medium text-[#F5F5F7]/90">
+            {/* Left: Activities pill indicators + optional GNOME clock */}
+            <div className="flex items-center gap-3" aria-hidden="true">
+              <div className="flex items-center gap-1.5">
+                <span className="h-1.5 w-4 rounded-full bg-white/90" />
+                <span className="h-1.5 w-1.5 rounded-full bg-white/40" />
+                <span className="h-1.5 w-1.5 rounded-full bg-white/40" />
+              </div>
+              {!config.hideClockOnBar && (
+                <span className="text-[11px] font-medium text-white/80 tabular-nums">
+                  {clockText}
+                </span>
+              )}
+            </div>
+
+            {/* Right: System tray */}
+            <div className="flex items-center gap-3 text-white/85">
+              <Wifi className="h-3.5 w-3.5" aria-hidden="true" />
+              <Volume2 className="h-3.5 w-3.5 hidden sm:block" aria-hidden="true" />
+              <span className="flex items-center gap-1 text-[11px] font-medium tabular-nums">
+                <BatteryCharging className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>86%</span>
+              </span>
+            </div>
+          </div>
+
+          {/* Live Dynamic Island */}
+          <DynamicIsland
+            config={config}
+            activeState={activeState}
+            expanded={expanded}
+            onToggleExpand={() => setExpanded((prev) => !prev)}
+            onHoverChange={handleHoverChange}
+            onSelectState={handleSelectState}
+            clockText={clockText}
+            track={currentTrack}
+            isPlaying={isPlaying}
+            trackProgressSec={trackProgressSec}
+            onTogglePlay={() => setIsPlaying((p) => !p)}
+            onPrevTrack={() => {
+              setTrackIdx((i) => (i - 1 + DEMO_TRACKS.length) % DEMO_TRACKS.length);
+              setTrackProgressSec(0);
+            }}
+            onNextTrack={() => {
+              setTrackIdx((i) => (i + 1) % DEMO_TRACKS.length);
+              setTrackProgressSec(0);
+            }}
+            onSeekTrack={(sec) => setTrackProgressSec(sec)}
+            timerSec={timerSec}
+            timerDurationSec={timerDurationSec}
+            timerRunning={timerRunning}
+            onToggleTimer={() => {
+              if (timerSec === 0) setTimerSec(timerDurationSec);
+              setTimerRunning((r) => !r);
+            }}
+            onResetTimer={() => {
+              setTimerRunning(false);
+              setTimerSec(timerDurationSec);
+            }}
+            onSetTimerPreset={(sec) => {
+              setTimerDurationSec(sec);
+              setTimerSec(sec);
+              setTimerRunning(true);
+            }}
+            volume={volume}
+            brightness={brightness}
+            onVolumeChange={setVolume}
+            onBrightnessChange={setBrightness}
+            shelfFiles={shelfFiles}
+            onAddShelfFiles={(files) => setShelfFiles((prev) => [...files, ...prev].slice(0, 8))}
+            onRemoveShelfFile={(id) => setShelfFiles((prev) => prev.filter((f) => f.id !== id))}
+            onClearShelf={() => setShelfFiles([])}
+            notificationDismissed={notificationDismissed}
+            onDismissNotification={() => setNotificationDismissed(true)}
+            onRestoreNotification={() => setNotificationDismissed(false)}
+          />
+
+          {/* Subtle GNOME Dash Dock at bottom of preview */}
+          <div className="pointer-events-none absolute inset-x-0 bottom-3.5 z-20 flex justify-center px-3">
+            <div className="pointer-events-auto flex items-center gap-1.5 sm:gap-2 rounded-2xl bg-[#0C0C10]/65 px-2.5 py-2 backdrop-blur-xl ring-1 ring-white/[0.12] shadow-[0_12px_32px_rgba(0,0,0,0.45)]">
+              {[
+                { id: 'media' as IslandState, label: 'Musique', icon: Music2, color: '#0A84FF' },
+                { id: 'timer' as IslandState, label: 'Minuteur', icon: Clock, color: '#FF9F0A' },
+                { id: 'notification' as IslandState, label: 'Messages', icon: Bell, color: '#51A2DA' },
+                { id: 'osd' as IslandState, label: 'Réglages OSD', icon: SlidersHorizontal, color: '#E5E5EA' },
+                { id: 'shelf' as IslandState, label: 'Fichiers', icon: FolderOpen, color: '#64D2FF' },
+              ].map((item) => {
+                const Icon = item.icon;
+                const active = activeState === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => handleSelectState(item.id)}
+                    aria-label={item.label}
+                    className={`relative flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-xl transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0A84FF] ${
+                      active
+                        ? 'bg-white/[0.18] -translate-y-0.5'
+                        : 'bg-white/[0.06] hover:bg-white/[0.13]'
+                    }`}
+                  >
+                    <Icon className="h-4 w-4 sm:h-[18px] sm:w-[18px]" style={{ color: item.color }} aria-hidden="true" />
+                    {active && (
+                      <span
+                        className="absolute -bottom-1 h-1 w-1 rounded-full bg-white"
+                        aria-hidden="true"
+                      />
+                    )}
+                  </button>
+                );
+              })}
+
+              <span className="mx-0.5 h-6 w-px bg-white/15 hidden sm:block" aria-hidden="true" />
+              <a
+                href="#installation"
+                aria-label="Aller à l'installation Terminal"
+                className="hidden sm:flex h-10 w-10 items-center justify-center rounded-xl bg-white/[0.06] text-[#D1D1D6] hover:bg-white/[0.13] hover:text-white transition-colors"
+              >
+                <Terminal className="h-[18px] w-[18px]" aria-hidden="true" />
+              </a>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Controls toolbar below preview */}
+      <div className="mt-5 flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+        {/* Interactive state switcher */}
+        <div
+          role="tablist"
+          aria-label="États de l'îlot dynamique"
+          className="flex flex-wrap items-center gap-1 rounded-xl bg-[#111114] p-1 ring-1 ring-white/[0.08]"
+        >
+          {STATE_TABS.map((tab) => {
+            const isSelected = activeState === tab.id;
+            return (
+              <button
+                key={tab.id}
+                role="tab"
+                type="button"
+                aria-selected={isSelected}
+                onClick={() => handleSelectState(tab.id)}
+                className={`whitespace-nowrap shrink-0 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0A84FF] ${
+                  isSelected
+                    ? 'bg-[#F5F5F7] text-[#070708]'
+                    : 'text-[#A1A1A6] hover:text-[#F5F5F7]'
+                }`}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Right secondary controls: Expand toggle + Wallpaper switcher */}
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            onClick={() => setExpanded((prev) => !prev)}
+            className="inline-flex items-center gap-2 rounded-lg bg-[#111114] px-3.5 py-2 text-xs font-medium text-[#F5F5F7] ring-1 ring-white/[0.08] hover:bg-[#19191E] transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0A84FF]"
+          >
+            {expanded ? (
+              <>
+                <Minimize2 className="h-3.5 w-3.5 text-[#98989D]" aria-hidden="true" />
+                <span>Réduire l’îlot</span>
+              </>
+            ) : (
+              <>
+                <Maximize2 className="h-3.5 w-3.5 text-[#98989D]" aria-hidden="true" />
+                <span>Déployer l’îlot</span>
+              </>
+            )}
+          </button>
+
+          <div className="flex items-center gap-1 rounded-lg bg-[#111114] p-1 ring-1 ring-white/[0.08]">
+            {(Object.keys(WALLPAPERS) as WallpaperId[]).map((id) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => onChangeWallpaper(id)}
+                className={`rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  config.wallpaper === id
+                    ? 'bg-white/[0.14] text-[#F5F5F7]'
+                    : 'text-[#98989D] hover:text-[#F5F5F7]'
+                }`}
+              >
+                {WALLPAPERS[id].label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+===== FICHIER: src/components/DynamicIsland.tsx =====
+import {
+  Clock,
+  FileArchive,
+  FileCode2,
+  FileImage,
+  FileText,
+  MessageSquare,
+  Pause,
+  Play,
+  Plus,
+  RotateCcw,
+  SkipBack,
+  SkipForward,
+  Sun,
+  Trash2,
+  Upload,
+  Volume2,
+  VolumeX,
+  X,
+} from 'lucide-react';
+import type { ChangeEvent, DragEvent } from 'react';
+import { useMemo, useRef, useState } from 'react';
+import type { DemoTrack, IslandConfig, IslandState, ShelfFile } from '../types/island';
+import {
+  ANIMATION_CURVES,
+  FONT_FAMILIES,
+  FONT_WEIGHT_OPTIONS,
+  LETTER_SPACING_OPTIONS,
+  formatFileSize,
+  formatSeconds,
+  hexToRgba,
+  inferFileKind,
+} from '../utils/configValidation';
+
+const ALBUM_ART = '/src/assets/images/album_cover_demo_1798019621978.jpg';
+
+interface DynamicIslandProps {
+  config: IslandConfig;
+  activeState: IslandState;
+  expanded: boolean;
+  onToggleExpand: () => void;
+  onHoverChange: (hovering: boolean) => void;
+  onSelectState: (state: IslandState) => void;
+  clockText: string;
+  // Media state
+  track: DemoTrack;
+  isPlaying: boolean;
+  trackProgressSec: number;
+  onTogglePlay: () => void;
+  onPrevTrack: () => void;
+  onNextTrack: () => void;
+  onSeekTrack: (sec: number) => void;
+  // Timer state
+  timerSec: number;
+  timerDurationSec: number;
+  timerRunning: boolean;
+  onToggleTimer: () => void;
+  onResetTimer: () => void;
+  onSetTimerPreset: (sec: number) => void;
+  // OSD state
+  volume: number;
+  brightness: number;
+  onVolumeChange: (val: number) => void;
+  onBrightnessChange: (val: number) => void;
+  // Shelf state
+  shelfFiles: ShelfFile[];
+  onAddShelfFiles: (files: ShelfFile[]) => void;
+  onRemoveShelfFile: (id: string) => void;
+  onClearShelf: () => void;
+  // Notification
+  notificationDismissed: boolean;
+  onDismissNotification: () => void;
+  onRestoreNotification: () => void;
+}
+
+function getDimensions(
+  config: IslandConfig,
+  activeState: IslandState,
+  expanded: boolean
+): { width: number; height: number; radius: number } {
+  if (!expanded) {
+    switch (activeState) {
+      case 'media':
+        return {
+          width: Math.max(config.compactWidth + 46, 228),
+          height: config.compactHeight,
+          radius: config.cornerRadius,
+        };
+      case 'timer':
+        return {
+          width: Math.max(config.compactWidth + 24, 206),
+          height: config.compactHeight,
+          radius: config.cornerRadius,
+        };
+      case 'notification':
+        return {
+          width: Math.max(config.compactWidth + 82, 268),
+          height: Math.max(config.compactHeight + 4, 36),
+          radius: config.cornerRadius + 2,
+        };
+      case 'osd':
+        return {
+          width: Math.max(config.compactWidth + 56, 240),
+          height: config.compactHeight,
+          radius: config.cornerRadius,
+        };
+      case 'shelf':
+        return {
+          width: Math.max(config.compactWidth + 32, 214),
+          height: config.compactHeight,
+          radius: config.cornerRadius,
+        };
+      default:
+        return {
+          width: config.compactWidth,
+          height: config.compactHeight,
+          radius: config.cornerRadius,
+        };
+    }
+  }
+
+  const expW = config.expandedWidth;
+  switch (activeState) {
+    case 'media':
+      return { width: expW, height: 176, radius: 36 };
+    case 'timer':
+      return { width: Math.min(expW, 384), height: 164, radius: 32 };
+    case 'notification':
+      return { width: Math.max(expW, 388), height: 138, radius: 30 };
+    case 'osd':
+      return { width: Math.min(expW, 372), height: 148, radius: 28 };
+    case 'shelf':
+      return { width: Math.max(expW, 388), height: 188, radius: 30 };
+    default:
+      return { width: Math.min(expW, 384), height: 154, radius: 32 };
+  }
+}
+
+function ShelfFileIcon({ kind }: { kind: ShelfFile['kind'] }) {
+  if (kind === 'image') return <FileImage className="h-4 w-4 text-[#0A84FF]" aria-hidden="true" />;
+  if (kind === 'archive') return <FileArchive className="h-4 w-4 text-[#FF9F0A]" aria-hidden="true" />;
+  if (kind === 'code') return <FileCode2 className="h-4 w-4 text-[#30D158]" aria-hidden="true" />;
+  return <FileText className="h-4 w-4 text-[#D1D1D6]" aria-hidden="true" />;
+}
+
+export function DynamicIsland(props: DynamicIslandProps) {
+  const {
+    config,
+    activeState,
+    expanded,
+    onToggleExpand,
+    onHoverChange,
+    onSelectState,
+    clockText,
+    track,
+    isPlaying,
+    trackProgressSec,
+    onTogglePlay,
+    onPrevTrack,
+    onNextTrack,
+    onSeekTrack,
+    timerSec,
+    timerDurationSec,
+    timerRunning,
+    onToggleTimer,
+    onResetTimer,
+    onSetTimerPreset,
+    volume,
+    brightness,
+    onVolumeChange,
+    onBrightnessChange,
+    shelfFiles,
+    onAddShelfFiles,
+    onRemoveShelfFile,
+    onClearShelf,
+    notificationDismissed,
+    onDismissNotification,
+    onRestoreNotification,
+  } = props;
+
+  const [isDragOver, setIsDragOver] = useState(false);
+  const [replySent, setReplySent] = useState(false);
+  const [notifIndex, setNotifIndex] = useState(0);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const demoNotifs = [
+    {
+      sender: 'Camille Laurent',
+      time: '14:28',
+      body: replySent
+        ? 'Réponse rapide envoyée : « Merci, je teste sous Wayland ! »'
+        : 'Le paquet RPM pour Fedora 44 est prêt à tester sur GNOME.',
+    },
+    {
+      sender: 'Bluetooth · AirPods Pro',
+      time: '14:25',
+      body: 'Casque connecté · Batterie gauche 94 %, droite 92 %.',
+    },
+    {
+      sender: 'Batterie',
+      time: '14:12',
+      body: 'Charge rapide active · 86 % atteints.',
+    },
+  ];
+  const currentNotif = demoNotifs[notifIndex % demoNotifs.length];
+  const waveColor = config.adaptiveAlbumColor ? '#8FA8FF' : '#B4AAFF';
+
+  const dims = useMemo(
+    () => getDimensions(config, activeState, expanded),
+    [config, activeState, expanded]
+  );
+
+  const curve = ANIMATION_CURVES[config.animationPreset];
+  const fontMeta = FONT_FAMILIES[config.fontFamily];
+  const weightMeta = FONT_WEIGHT_OPTIONS[config.fontWeight];
+  const spacingMeta = LETTER_SPACING_OPTIONS[config.letterSpacing];
+  const borderRadius =
+    config.mode === 'notch'
+      ? `0px 0px ${dims.radius}px ${dims.radius}px`
+      : `${dims.radius}px`;
+
+  const topOffset = config.mode === 'notch' ? 0 : config.topOffset;
+  const opacity = config.mode === 'notch' ? 1 : config.surfaceOpacity / 100;
+  const surfaceRgba = hexToRgba(config.surfaceColor, opacity);
+  const accentSoft = hexToRgba(config.accentColor, 0.22);
+  const earSize = config.mode === 'notch' ? config.earSize : 0;
+  const fontScaleRatio = config.fontScale / 100;
+  const previewHorizontalShift = Math.round(config.horizontalOffset * 0.45);
+  const numClass = config.tabularNums ? 'tabular-nums' : '';
+  const earPathLeft = `M0 0 H${earSize} V${earSize} A${earSize} ${earSize} 0 0 0 0 0 Z`;
+  const earPathRight = `M${earSize} 0 H0 V${earSize} A${earSize} ${earSize} 0 0 1 ${earSize} 0 Z`;
+
+  const timerProgress =
+    timerDurationSec > 0 ? Math.max(0, Math.min(1, timerSec / timerDurationSec)) : 0;
+  const ringCircumference = 2 * Math.PI * 24;
+
+  const handleDrop = (e: DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setIsDragOver(false);
+    const dropped = Array.from(e.dataTransfer.files);
+    if (dropped.length === 0) return;
+    const mapped: ShelfFile[] = dropped.slice(0, 6).map((f, idx) => ({
+      id: `drop-${Date.now()}-${idx}`,
+      name: f.name,
+      sizeLabel: formatFileSize(f.size),
+      kind: inferFileKind(f.name),
+    }));
+    onAddShelfFiles(mapped);
+  };
+
+  const handleFilePick = (e: ChangeEvent<HTMLInputElement>) => {
+    const picked = Array.from(e.target.files ?? []);
+    if (picked.length === 0) return;
+    const mapped: ShelfFile[] = picked.slice(0, 6).map((f, idx) => ({
+      id: `pick-${Date.now()}-${idx}`,
+      name: f.name,
+      sizeLabel: formatFileSize(f.size),
+      kind: inferFileKind(f.name),
+    }));
+    onAddShelfFiles(mapped);
+    e.target.value = '';
+  };
+
+  const addSampleFile = () => {
+    const pool: ShelfFile[] = [
+      { id: `smp-${Date.now()}-1`, name: 'maquette-bureau.png', sizeLabel: '1,8 Mo', kind: 'image' },
+      { id: `smp-${Date.now()}-2`, name: 'notes-fedora-41.md', sizeLabel: '24 Ko', kind: 'doc' },
+      { id: `smp-${Date.now()}-3`, name: 'extension.js', sizeLabel: '11 Ko', kind: 'code' },
+    ];
+    const next = pool[shelfFiles.length % pool.length];
+    onAddShelfFiles([next]);
+  };
+
+  return (
+    <div
+      className="pointer-events-none absolute inset-x-0 top-0 z-30 flex justify-center px-3"
+      style={{ paddingTop: `${topOffset}px` }}
+    >
+      <div
+        className="relative flex items-start justify-center transition-transform duration-200"
+        style={{
+          transform: previewHorizontalShift !== 0 ? `translateX(${previewHorizontalShift}px)` : undefined,
+        }}
+      >
+        {config.mode === 'notch' && earSize > 0 && (
+          <svg
+            aria-hidden="true"
+            width={earSize}
+            height={earSize}
+            viewBox={`0 0 ${earSize} ${earSize}`}
+            className="pointer-events-none shrink-0 -mr-[0.5px]"
+          >
+            <path d={earPathLeft} fill={surfaceRgba} />
+          </svg>
+        )}
+        <div
+          data-testid="dynamic-island"
+          data-state={activeState}
+          data-expanded={expanded ? 'true' : 'false'}
+          onMouseEnter={() => onHoverChange(true)}
+          onMouseLeave={() => onHoverChange(false)}
+          onDragOver={(e) => {
+            e.preventDefault();
+            setIsDragOver(true);
+            if (activeState !== 'shelf') onSelectState('shelf');
+          }}
+          onDragLeave={() => setIsDragOver(false)}
+          onDrop={handleDrop}
+          className="island-spring pointer-events-auto relative overflow-hidden text-[#F5F5F7] select-none max-w-[calc(100vw-68px)] sm:max-w-[calc(100%-48px)]"
+          style={{
+            width: `${dims.width}px`,
+            height: `${dims.height}px`,
+            borderRadius,
+            transitionDuration: `${config.animationDurationMs}ms`,
+            transitionTimingFunction: curve.cssEasing,
+            backgroundColor: surfaceRgba,
+            fontFamily: fontMeta.cssStack,
+            fontWeight: weightMeta.body,
+            letterSpacing: spacingMeta.em,
+            fontSize: `${(13 * fontScaleRatio).toFixed(1)}px`,
+            boxShadow:
+              config.mode === 'notch'
+                ? 'none'
+                : expanded
+                  ? `0 22px 54px rgba(0, 0, 0, 0.65), 0 0 0 1px ${config.specularBorder ? 'rgba(255,255,255,0.14)' : 'rgba(255,255,255,0.05)'}`
+                  : `0 10px 26px rgba(0, 0, 0, 0.48), 0 0 0 1px ${config.specularBorder ? 'rgba(255,255,255,0.12)' : 'rgba(255,255,255,0.04)'}`,
+          }}
+        >
+        {/* Subtle MacBook camera sensor lens in idle/compact */}
+        {!expanded && (
+          <button
+            type="button"
+            onClick={onToggleExpand}
+            aria-label={`Ouvrir l'îlot dynamique (${activeState})`}
+            className={`flex h-full w-full items-center justify-between gap-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0A84FF] cursor-pointer ${
+              config.compactWidth < 90 ? 'px-2' : 'px-3.5'
+            }`}
+          >
+            {activeState === 'idle' && (
+              <>
+                {config.idleContent === 'ambient' && (
+                  <span className="flex w-full items-center justify-between gap-2">
+                    <span
+                      className={`relative flex items-center justify-center shrink-0 ${
+                        config.compactWidth < 84 ? 'mx-auto' : ''
+                      }`}
+                      aria-hidden="true"
+                    >
+                      <span
+                        className="absolute h-4 w-4 rounded-full blur-[3px] animate-ambient-halo"
+                        style={{ backgroundColor: config.accentColor }}
+                      />
+                      <span className="relative flex h-3.5 w-3.5 items-center justify-center rounded-full bg-[#0E1118] ring-1 ring-white/[0.16]">
+                        <span
+                          className="h-1.5 w-1.5 rounded-full animate-ambient-breathe"
+                          style={{
+                            background: `radial-gradient(circle at 35% 35%, #E8F4FF 0%, ${config.accentColor} 58%, #3B2C85 100%)`,
+                          }}
+                        />
+                      </span>
+                    </span>
+                    {config.compactWidth >= 84 && (
+                      <span className="flex items-center gap-[2.5px] h-3.5 shrink-0" aria-hidden="true">
+                        {[
+                          { h: 'h-1.5', cls: 'animate-idle-bar-1' },
+                          { h: 'h-2.5', cls: 'animate-idle-bar-2' },
+                          { h: 'h-3.5', cls: 'animate-idle-bar-3' },
+                          { h: 'h-2.5', cls: 'animate-idle-bar-4' },
+                          { h: 'h-1.5', cls: 'animate-idle-bar-5' },
+                        ].map((bar, idx) => (
+                          <span
+                            key={idx}
+                            className={`w-[2px] rounded-full ${bar.h} ${bar.cls}`}
+                            style={{ backgroundColor: idx % 2 === 0 ? '#C7C1F8' : config.accentColor }}
+                          />
+                        ))}
+                      </span>
+                    )}
+                  </span>
+                )}
+                {config.idleContent === 'wave' && (
+                  <span className="flex w-full items-center justify-center gap-[3px] h-4" aria-hidden="true">
+                    {[
+                      { h: 'h-1.5', cls: 'animate-idle-bar-1' },
+                      { h: 'h-2.5', cls: 'animate-idle-bar-2' },
+                      { h: 'h-3.5', cls: 'animate-idle-bar-3' },
+                      { h: 'h-4', cls: 'animate-idle-bar-4' },
+                      { h: 'h-3', cls: 'animate-idle-bar-5' },
+                      { h: 'h-2', cls: 'animate-idle-bar-6' },
+                      { h: 'h-1.5', cls: 'animate-idle-bar-7' },
+                    ].map((bar, idx) => (
+                      <span
+                        key={idx}
+                        className={`w-[2px] rounded-full ${bar.h} ${bar.cls}`}
+                        style={{
+                          background: `linear-gradient(180deg, #E2E0FF 0%, ${config.accentColor} 100%)`,
+                        }}
+                      />
+                    ))}
+                  </span>
+                )}
+                {config.idleContent === 'clock' && config.compactWidth >= 68 && (
+                  <span
+                    className={`w-full text-center text-[#F5F5F7] ${numClass} whitespace-nowrap`}
+                    style={{
+                      fontSize: `${((config.compactWidth < 96 ? 10 : 12) * fontScaleRatio).toFixed(1)}px`,
+                      fontWeight: weightMeta.clock,
+                    }}
+                  >
+                    {clockText}
+                  </span>
+                )}
+                {(config.idleContent === 'dot' || (config.idleContent === 'clock' && config.compactWidth < 68)) && (
+                  <span className="flex w-full items-center justify-center gap-2">
+                    <span className="relative flex items-center justify-center shrink-0" aria-hidden="true">
+                      <span
+                        className="absolute h-4 w-4 rounded-full blur-[3px] animate-ambient-halo"
+                        style={{ backgroundColor: config.accentColor }}
+                      />
+                      <span className="relative h-3 w-3 rounded-full bg-[#141418] ring-1 ring-white/15 flex items-center justify-center">
+                        <span
+                          className="h-1.5 w-1.5 rounded-full animate-ambient-breathe"
+                          style={{ backgroundColor: config.accentColor }}
+                        />
+                      </span>
+                    </span>
+                  </span>
+                )}
+                {config.idleContent === 'minimal' && (
+                  <span className="w-full" aria-hidden="true" />
+                )}
+              </>
+            )}
+
+            {activeState === 'media' && (
+              <>
+                <span className="flex items-center gap-2 min-w-0">
+                  {config.mediaIndicator !== 'minimal' && (
+                    <img
+                      src={ALBUM_ART}
+                      alt={track.album}
+                      referrerPolicy="no-referrer"
+                      className="h-5 w-5 rounded-[5px] object-cover shrink-0 ring-1 ring-white/10"
+                    />
+                  )}
+                  {config.compactShowTitle && (
+                    <span
+                      className="text-[#F5F5F7] truncate"
+                      style={{
+                        fontSize: `${(11.5 * fontScaleRatio).toFixed(1)}px`,
+                        fontWeight: weightMeta.body,
+                      }}
+                    >
+                      {track.title}
+                    </span>
+                  )}
+                </span>
+                {config.mediaIndicator === 'equalizer' && (
+                  <span className="flex items-center gap-[2px] h-3.5 shrink-0" aria-hidden="true">
+                    <span
+                      className={`w-[2px] rounded-full ${isPlaying && config.animateEqualizer ? 'h-3.5 animate-wave-1' : 'h-1'}`}
+                      style={{ backgroundColor: waveColor }}
+                    />
+                    <span
+                      className={`w-[2px] rounded-full ${isPlaying && config.animateEqualizer ? 'h-3.5 animate-wave-2' : 'h-1.5'}`}
+                      style={{ backgroundColor: waveColor }}
+                    />
+                    <span
+                      className={`w-[2px] rounded-full ${isPlaying && config.animateEqualizer ? 'h-3.5 animate-wave-3' : 'h-1'}`}
+                      style={{ backgroundColor: waveColor }}
+                    />
+                    <span
+                      className={`w-[2px] rounded-full ${isPlaying && config.animateEqualizer ? 'h-3.5 animate-wave-4' : 'h-2'}`}
+                      style={{ backgroundColor: waveColor }}
+                    />
+                  </span>
+                )}
+              </>
+            )}
+
+            {activeState === 'timer' && (
+              <>
+                <span className="flex items-center gap-2 min-w-0">
+                  <span
+                    className="h-2 w-2 rounded-full bg-[#FF9F0A] shrink-0"
+                    aria-hidden="true"
+                  />
+                  <span className="text-[11px] font-medium text-[#D1D1D6] truncate">
+                    Minuteur
+                  </span>
+                </span>
+                <span className={`text-[12px] font-semibold text-[#FF9F0A] shrink-0 ${numClass}`}>
+                  {formatSeconds(timerSec)}
+                </span>
+              </>
+            )}
+
+            {activeState === 'notification' && (
+              <>
+                <span className="flex items-center gap-2 min-w-0">
+                  <span
+                    className="h-5 w-5 rounded-full flex items-center justify-center shrink-0"
+                    style={{ backgroundColor: accentSoft }}
+                    aria-hidden="true"
+                  >
+                    <MessageSquare className="h-3 w-3" style={{ color: config.accentColor }} />
+                  </span>
+                  <span className="text-[11px] font-medium text-[#F5F5F7] truncate">
+                    {notificationDismissed ? 'Aucune notification' : 'Camille · Build Fedora prêt'}
+                  </span>
+                </span>
+                <span className="text-[10px] text-[#8E8E93] shrink-0 tabular-nums">
+                  maint.
+                </span>
+              </>
+            )}
+
+            {activeState === 'osd' && (
+              <>
+                <span className="flex items-center gap-1.5 shrink-0">
+                  {volume === 0 ? (
+                    <VolumeX className="h-3.5 w-3.5 text-[#98989D]" aria-hidden="true" />
+                  ) : (
+                    <Volume2 className="h-3.5 w-3.5 text-[#F5F5F7]" aria-hidden="true" />
+                  )}
+                  <span className="text-[11px] font-medium text-[#D1D1D6]">Audio</span>
+                </span>
+                <span className="flex items-center gap-2 flex-1 max-w-[110px]">
+                  <span className="h-1 flex-1 rounded-full bg-white/15 overflow-hidden">
+                    <span
+                      className="block h-full rounded-full transition-all duration-150"
+                      style={{ width: `${volume}%`, backgroundColor: config.accentColor }}
+                    />
+                  </span>
+                  <span className="font-mono text-[11px] text-[#F5F5F7] tabular-nums w-7 text-right">
+                    {volume}
+                  </span>
+                </span>
+              </>
+            )}
+
+            {activeState === 'shelf' && (
+              <>
+                <span className="flex items-center gap-1.5 min-w-0">
+                  <Upload className="h-3.5 w-3.5 shrink-0" style={{ color: config.accentColor }} aria-hidden="true" />
+                  <span className="text-[11px] font-medium text-[#F5F5F7] truncate">
+                    Étagère
+                  </span>
+                </span>
+                <span className="font-mono text-[11px] text-[#98989D] tabular-nums shrink-0">
+                  {shelfFiles.length} {shelfFiles.length > 1 ? 'fichiers' : 'fichier'}
+                </span>
+              </>
+            )}
+          </button>
+        )}
+
+        {/* Expanded drawer content */}
+        {expanded && (
+          <div className="flex h-full flex-col justify-between px-5 py-4">
+            {/* Top subtle collapse bar (hidden in Media to match Apple's pure Dynamic Island) */}
+            {activeState !== 'media' && (
+              <div className="flex items-center justify-between gap-2 pb-1">
+                <span className="text-[11px] font-medium text-[#98989D]">
+                  {activeState === 'idle' && 'Îlot · Bureau GNOME'}
+                  {activeState === 'timer' && 'Minuteur'}
+                  {activeState === 'notification' && 'Notification GNOME'}
+                  {activeState === 'osd' && 'Audio et luminosité'}
+                  {activeState === 'shelf' && 'Étagère de dépôt'}
+                </span>
+                <button
+                  type="button"
+                  onClick={onToggleExpand}
+                  aria-label="Réduire l'îlot dynamique"
+                  className="flex h-6 w-6 items-center justify-center rounded-full bg-white/[0.08] text-[#D1D1D6] hover:bg-white/[0.16] hover:text-white transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0A84FF]"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            )}
+
+            {activeState === 'idle' && (
+              <div className="flex flex-1 flex-col justify-between gap-3 pt-1">
+                <div className="flex items-center gap-3.5 min-w-0">
+                  <span className="relative flex h-12 w-12 items-center justify-center shrink-0" aria-hidden="true">
+                    <span
+                      className="absolute h-10 w-10 rounded-full blur-[8px] animate-ambient-halo"
+                      style={{ backgroundColor: config.accentColor }}
+                    />
+                    <span className="relative flex h-10 w-10 items-center justify-center rounded-full bg-[#0E1118] ring-1 ring-white/[0.16]">
+                      <span
+                        className="h-4 w-4 rounded-full animate-ambient-breathe"
+                        style={{
+                          background: `radial-gradient(circle at 35% 35%, #EEF6FF 0%, ${config.accentColor} 58%, #3B2C85 100%)`,
+                        }}
+                      />
+                    </span>
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="font-display text-[15px] font-semibold tracking-tight text-[#F5F5F7] truncate">
+                      {config.idleContent === 'clock' ? clockText : 'En veille douce'}
+                    </p>
+                    <p className="text-xs text-[#8E8E93] truncate mt-0.5">
+                      {config.idleContent === 'clock'
+                        ? 'Aucune activité en cours'
+                        : 'Prêt pour la musique et le minuteur'}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onSelectState('media')}
+                    className="flex-1 rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap"
+                    style={{ backgroundColor: accentSoft, color: config.accentColor }}
+                  >
+                    Musique
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onSelectState('timer')}
+                    className="flex-1 rounded-full bg-white/[0.08] px-3.5 py-1.5 text-xs font-medium text-[#D1D1D6] hover:bg-white/[0.14] hover:text-white transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    Minuteur
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {activeState === 'media' && (() => {
+              const formatAppleTime = (sec: number) => {
+                const s = Math.max(0, Math.floor(sec));
+                return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+              };
+              const remaining = Math.max(0, track.durationSec - trackProgressSec);
+              const pct = track.durationSec > 0 ? Math.min(100, (trackProgressSec / track.durationSec) * 100) : 0;
+              return (
+                <div className="flex flex-1 flex-col justify-between pt-0.5">
+                  {/* Top row: 54px album art/icon on left + bold title/artist + 6-bar live centered waveform on right */}
+                  <div className="flex items-center gap-3.5">
+                    <img
+                      src={ALBUM_ART}
+                      alt={track.album}
+                      referrerPolicy="no-referrer"
+                      className="h-[54px] w-[54px] rounded-[13px] object-cover shrink-0 ring-1 ring-white/[0.12]"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[15px] font-semibold leading-tight text-white truncate">
+                        {track.title}
+                      </p>
+                      <p className="text-[13px] leading-tight text-[#8E8E93] truncate mt-0.5">
+                        {track.artist}
+                      </p>
+                    </div>
+                    <span className="flex items-center gap-[3px] h-6 shrink-0 pr-0.5" aria-hidden="true">
+                      {[
+                        { h: 'h-1.5', anim: 'animate-wave-1' },
+                        { h: 'h-3', anim: 'animate-wave-2' },
+                        { h: 'h-5', anim: 'animate-wave-3' },
+                        { h: 'h-3.5', anim: 'animate-wave-4' },
+                        { h: 'h-4', anim: 'animate-wave-5' },
+                        { h: 'h-2', anim: 'animate-wave-6' },
+                      ].map((bar, idx) => (
+                        <span
+                          key={idx}
+                          className={`w-[3px] rounded-full ${isPlaying && config.animateEqualizer ? `${bar.anim} h-6` : bar.h}`}
+                          style={{ backgroundColor: waveColor }}
+                        />
+                      ))}
+                    </span>
+                  </div>
+
+                  {/* Middle row: thick smooth pill progress bar with negative remaining time */}
+                  <div className="flex items-center gap-2.5 my-1">
+                    <span className={`text-[11px] text-[#8E8E93] ${numClass} shrink-0 w-7`}>
+                      {formatAppleTime(trackProgressSec)}
+                    </span>
+                    <div className="relative flex-1 h-[6px] rounded-full bg-white/[0.22] overflow-hidden cursor-pointer">
+                      <div
+                        className="absolute inset-y-0 left-0 rounded-full bg-[#E5E5EA] transition-all duration-150"
+                        style={{ width: `${pct}%` }}
+                      />
+                      <input
+                        type="range"
+                        aria-label="Position de lecture"
+                        min={0}
+                        max={track.durationSec}
+                        value={trackProgressSec}
+                        onChange={(e) => onSeekTrack(Number(e.target.value))}
+                        className="absolute inset-0 h-full w-full opacity-0 cursor-pointer"
+                      />
+                    </div>
+                    <span className={`text-[11px] text-[#8E8E93] ${numClass} shrink-0 w-9 text-right`}>
+                      -{formatAppleTime(remaining)}
+                    </span>
+                  </div>
+
+                  {/* Bottom row: borderless white Apple transport glyphs + discreet Timer/Close icons */}
+                  <div className="flex items-center justify-between pt-0.5">
+                    <button
+                      type="button"
+                      onClick={onToggleExpand}
+                      aria-label="Réduire l'îlot dynamique"
+                      className="flex h-8 w-8 items-center justify-center rounded-full text-[#636366] hover:bg-white/[0.08] hover:text-[#D1D1D6] transition-colors cursor-pointer"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+
+                    <div className="flex items-center justify-center gap-6">
+                      <button
+                        type="button"
+                        onClick={onPrevTrack}
+                        aria-label="Piste précédente"
+                        className="flex h-9 w-9 items-center justify-center rounded-full text-white hover:bg-white/[0.1] transition-colors cursor-pointer"
+                      >
+                        <SkipBack className="h-5 w-5 fill-current" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={onTogglePlay}
+                        aria-label={isPlaying ? 'Mettre en pause' : 'Lire'}
+                        className="flex h-10 w-10 items-center justify-center rounded-full text-white hover:bg-white/[0.1] transition-transform active:scale-95 cursor-pointer"
+                      >
+                        {isPlaying ? (
+                          <Pause className="h-6 w-6 fill-current" />
+                        ) : (
+                          <Play className="h-6 w-6 fill-current ml-0.5" />
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={onNextTrack}
+                        aria-label="Piste suivante"
+                        className="flex h-9 w-9 items-center justify-center rounded-full text-white hover:bg-white/[0.1] transition-colors cursor-pointer"
+                      >
+                        <SkipForward className="h-5 w-5 fill-current" />
+                      </button>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => onSelectState('timer')}
+                      aria-label="Passer au minuteur"
+                      className="flex h-8 w-8 items-center justify-center rounded-full text-[#8E8E93] hover:bg-white/[0.08] hover:text-white transition-colors cursor-pointer"
+                    >
+                      <Clock className="h-4 w-4" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })()}
+
+            {activeState === 'timer' && (
+              <div className="flex flex-1 flex-col justify-between gap-2 pt-1">
+                <div className="flex items-center justify-between gap-4">
+                  <div className="flex items-center gap-3.5">
+                    <svg className="h-14 w-14 -rotate-90 shrink-0" viewBox="0 0 60 60" aria-hidden="true">
+                      <circle
+                        cx="30"
+                        cy="30"
+                        r="24"
+                        fill="none"
+                        stroke="rgba(255,255,255,0.12)"
+                        strokeWidth="4"
+                      />
+                      <circle
+                        cx="30"
+                        cy="30"
+                        r="24"
+                        fill="none"
+                        stroke="#FF9F0A"
+                        strokeWidth="4"
+                        strokeLinecap="round"
+                        strokeDasharray={ringCircumference}
+                        strokeDashoffset={ringCircumference * (1 - timerProgress)}
+                        className="transition-all duration-300"
+                      />
+                    </svg>
+                    <div>
+                      <p
+                        className={`text-2xl text-[#FF9F0A] leading-none ${numClass}`}
+                        style={{ fontWeight: weightMeta.clock }}
+                      >
+                        {formatSeconds(timerSec)}
+                      </p>
+                      <p className="text-[11px] text-[#98989D] mt-1">
+                        {timerRunning ? 'Décompte en cours' : 'En pause'}
+                      </p>
+                      {config.liveActivities && (
+                        <div className="flex items-center gap-1.5 mt-1.5" aria-label="Cycle Pomodoro">
+                          {[0, 1, 2, 3].map((dot) => (
+                            <span
+                              key={dot}
+                              className={`h-1.5 w-1.5 rounded-full ${
+                                dot === 0 ? 'bg-[#FF9F0A]' : 'bg-white/20'
+                              }`}
+                            />
+                          ))}
+                          <span className="text-[10px] text-[#8E8E93] ml-1">Focus 1/4</span>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={onToggleTimer}
+                      aria-label={timerRunning ? 'Mettre le minuteur en pause' : 'Démarrer le minuteur'}
+                      className="flex h-9 w-9 items-center justify-center rounded-full bg-[#FF9F0A]/20 text-[#FF9F0A] hover:bg-[#FF9F0A]/30 transition-colors cursor-pointer"
+                    >
+                      {timerRunning ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4 ml-0.5" />}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={onResetTimer}
+                      aria-label="Réinitialiser le minuteur"
+                      className="flex h-9 w-9 items-center justify-center rounded-full bg-white/[0.08] text-[#D1D1D6] hover:bg-white/[0.16] transition-colors cursor-pointer"
+                    >
+                      <RotateCcw className="h-4 w-4" />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  {[
+                    { label: '1 min', sec: 60 },
+                    { label: '5 min', sec: 300 },
+                    { label: '15 min', sec: 900 },
+                    { label: '25 min', sec: 1500 },
+                  ].map((p) => (
+                    <button
+                      key={p.sec}
+                      type="button"
+                      onClick={() => onSetTimerPreset(p.sec)}
+                      className={`flex-1 rounded-full py-1 text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                        timerDurationSec === p.sec
+                          ? 'bg-white/[0.16] text-white'
+                          : 'bg-white/[0.06] text-[#A1A1A6] hover:bg-white/[0.12] hover:text-white'
+                      }`}
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {activeState === 'notification' && (
+              <div className="flex flex-1 flex-col justify-between gap-2 pt-1">
+                {notificationDismissed ? (
+                  <div className="flex flex-1 items-center justify-between gap-3">
+                    <p className="text-xs text-[#98989D]">Notification archivée dans le centre GNOME.</p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setReplySent(false);
+                        onRestoreNotification();
+                      }}
+                      className="rounded-full bg-white/[0.1] px-3 py-1.5 text-xs font-medium text-[#F5F5F7] hover:bg-white/[0.18] cursor-pointer whitespace-nowrap"
+                    >
+                      Simuler une alerte
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    <div className="flex items-start gap-3">
+                      <span
+                        className="flex h-9 w-9 items-center justify-center rounded-xl shrink-0"
+                        style={{ backgroundColor: accentSoft }}
+                        aria-hidden="true"
+                      >
+                        <MessageSquare className="h-4 w-4" style={{ color: config.accentColor }} />
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-baseline justify-between gap-2">
+                          <p className="text-sm font-semibold text-[#F5F5F7] truncate">{currentNotif.sender}</p>
+                          <span className="text-[10px] text-[#8E8E93] tabular-nums shrink-0">{currentNotif.time}</span>
+                        </div>
+                        <p className="text-xs text-[#D1D1D6] leading-snug line-clamp-2">
+                          {currentNotif.body}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setNotifIndex((i) => (i - 1 + demoNotifs.length) % demoNotifs.length)}
+                          aria-label="Notification précédente"
+                          className="h-6 w-6 rounded-full bg-white/[0.06] text-[11px] text-[#D1D1D6] hover:bg-white/[0.14] cursor-pointer"
+                        >
+                          ‹
+                        </button>
+                        <span className="text-[10px] text-[#8E8E93] tabular-nums">
+                          {notifIndex + 1}/{demoNotifs.length}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setNotifIndex((i) => (i + 1) % demoNotifs.length)}
+                          aria-label="Notification suivante"
+                          className="h-6 w-6 rounded-full bg-white/[0.06] text-[11px] text-[#D1D1D6] hover:bg-white/[0.14] cursor-pointer"
+                        >
+                          ›
+                        </button>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setReplySent(false);
+                            onDismissNotification();
+                          }}
+                          className="rounded-full bg-white/[0.08] px-3 py-1 text-[11px] font-medium text-[#D1D1D6] hover:bg-white/[0.15] cursor-pointer"
+                        >
+                          Ignorer
+                        </button>
+                        {!replySent && notifIndex === 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setReplySent(true)}
+                            className="rounded-full px-3 py-1 text-[11px] font-medium cursor-pointer"
+                            style={{ backgroundColor: accentSoft, color: config.accentColor }}
+                          >
+                            Répondre
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+
+            {activeState === 'osd' && (
+              <div className="flex flex-1 flex-col justify-center gap-4">
+                <label className="flex items-center gap-3">
+                  {volume === 0 ? (
+                    <VolumeX className="h-4 w-4 text-[#98989D] shrink-0" aria-hidden="true" />
+                  ) : (
+                    <Volume2 className="h-4 w-4 text-[#F5F5F7] shrink-0" aria-hidden="true" />
+                  )}
+                  <span className="text-xs text-[#D1D1D6] w-16 shrink-0">Volume</span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    value={volume}
+                    onChange={(e) => onVolumeChange(Number(e.target.value))}
+                    className="apple-slider flex-1"
+                  />
+                  <span className="font-mono text-xs text-[#F5F5F7] tabular-nums w-9 text-right">
+                    {volume}%
+                  </span>
+                </label>
+
+                <label className="flex items-center gap-3">
+                  <Sun className="h-4 w-4 text-[#FF9F0A] shrink-0" aria-hidden="true" />
+                  <span className="text-xs text-[#D1D1D6] w-16 shrink-0">Écran</span>
+                  <input
+                    type="range"
+                    min={15}
+                    max={100}
+                    value={brightness}
+                    onChange={(e) => onBrightnessChange(Number(e.target.value))}
+                    className="apple-slider flex-1"
+                  />
+                  <span className="font-mono text-xs text-[#F5F5F7] tabular-nums w-9 text-right">
+                    {brightness}%
+                  </span>
+                </label>
+              </div>
+            )}
+
+            {activeState === 'shelf' && (
+              <div className="flex flex-1 flex-col justify-between gap-2 pt-1 min-h-0">
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  multiple
+                  className="hidden"
+                  onChange={handleFilePick}
+                />
+                <div
+                  className={`flex-1 rounded-xl border border-dashed px-3 py-2 overflow-y-auto studio-scroll transition-colors ${
+                    isDragOver
+                      ? 'border-[#0A84FF] bg-[#0A84FF]/10'
+                      : 'border-white/15 bg-white/[0.03]'
+                  }`}
+                >
+                  {shelfFiles.length === 0 ? (
+                    <div className="flex h-full flex-col items-center justify-center gap-1 text-center">
+                      <Upload className="h-4 w-4 text-[#98989D]" aria-hidden="true" />
+                      <p className="text-xs text-[#A1A1A6]">
+                        Glissez des fichiers ici pour les garder sous la main
+                      </p>
+                    </div>
+                  ) : (
+                    <ul className="space-y-1">
+                      {shelfFiles.map((file) => (
+                        <li
+                          key={file.id}
+                          className="flex items-center justify-between gap-2 rounded-lg bg-white/[0.05] px-2.5 py-1.5"
+                        >
+                          <span className="flex items-center gap-2 min-w-0">
+                            <ShelfFileIcon kind={file.kind} />
+                            <span className="text-xs text-[#F5F5F7] truncate">{file.name}</span>
+                          </span>
+                          <span className="flex items-center gap-2 shrink-0">
+                            <span className="font-mono text-[10px] text-[#98989D] tabular-nums">
+                              {file.sizeLabel}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => onRemoveShelfFile(file.id)}
+                              aria-label={`Retirer ${file.name}`}
+                              className="text-[#8E8E93] hover:text-white cursor-pointer"
+                            >
+                              <X className="h-3 w-3" />
+                            </button>
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      className="inline-flex items-center gap-1 rounded-full bg-white/[0.1] px-2.5 py-1 text-[11px] font-medium text-[#F5F5F7] hover:bg-white/[0.18] cursor-pointer"
+                    >
+                      <Plus className="h-3 w-3" aria-hidden="true" />
+                      Ajouter
+                    </button>
+                    <button
+                      type="button"
+                      onClick={addSampleFile}
+                      className="rounded-full bg-white/[0.06] px-2.5 py-1 text-[11px] font-medium text-[#A1A1A6] hover:bg-white/[0.12] hover:text-white cursor-pointer"
+                    >
+                      Exemple
+                    </button>
+                  </div>
+                  {shelfFiles.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={onClearShelf}
+                      className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium text-[#98989D] hover:text-white cursor-pointer"
+                    >
+                      <Trash2 className="h-3 w-3" aria-hidden="true" />
+                      Vider
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+        </div>
+        {config.mode === 'notch' && earSize > 0 && (
+          <svg
+            aria-hidden="true"
+            width={earSize}
+            height={earSize}
+            viewBox={`0 0 ${earSize} ${earSize}`}
+            className="pointer-events-none shrink-0 -ml-[0.5px]"
+          >
+            <path d={earPathRight} fill={surfaceRgba} />
+          </svg>
+        )}
+      </div>
+    </div>
+  );
+}
+
+===== FICHIER: src/components/Header.tsx =====
+import { Download, Menu, X } from 'lucide-react';
+import { useState } from 'react';
+
+interface HeaderProps {
+  onDownload: () => void;
+  isDownloading: boolean;
+}
+
+const NAV_LINKS = [
+  { href: '#apercu', label: 'Aperçu' },
+  { href: '#personnaliser', label: 'Personnaliser' },
+  { href: '#fichiers', label: 'Fichiers' },
+  { href: '#installation', label: 'Installation' },
+];
+
+export function Header({ onDownload, isDownloading }: HeaderProps) {
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  return (
+    <header className="sticky top-0 z-40 border-b border-white/[0.07] bg-[#070708]/85 backdrop-blur-xl">
+      <div className="mx-auto flex h-16 max-w-[1200px] items-center justify-between gap-8 px-5 sm:px-8">
+        {/* Zone 1: Single text wordmark */}
+        <a
+          href="#apercu"
+          className="font-display text-lg font-semibold tracking-tight text-[#F5F5F7] whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0A84FF] rounded-sm"
+        >
+          Îlot
+        </a>
+
+        {/* Zone 2: Clean single-line text navigation */}
+        <nav
+          aria-label="Navigation principale"
+          className="hidden md:flex items-center gap-7 text-sm font-medium text-[#A1A1A6]"
+        >
+          {NAV_LINKS.map((link) => (
+            <a
+              key={link.href}
+              href={link.href}
+              className="whitespace-nowrap shrink-0 transition-colors duration-150 hover:text-[#F5F5F7] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0A84FF] rounded-sm"
+            >
+              {link.label}
+            </a>
+          ))}
+        </nav>
+
+        {/* Zone 3: Single primary action */}
+        <div className="flex items-center gap-3 shrink-0">
+          <button
+            type="button"
+            onClick={onDownload}
+            disabled={isDownloading}
+            className="inline-flex items-center gap-2 rounded-full bg-[#F5F5F7] px-4 py-2 text-xs font-semibold text-[#070708] whitespace-nowrap shrink-0 transition-all duration-150 hover:bg-white active:scale-[0.98] disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0A84FF] cursor-pointer"
+          >
+            <Download className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>{isDownloading ? 'Préparation…' : 'Télécharger (.zip)'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen((prev) => !prev)}
+            aria-label={mobileMenuOpen ? 'Fermer le menu' : 'Ouvrir le menu'}
+            aria-expanded={mobileMenuOpen}
+            className="inline-flex md:hidden h-10 w-10 items-center justify-center rounded-lg text-[#D1D1D6] hover:bg-white/[0.08] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0A84FF]"
+          >
+            {mobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+          </button>
+        </div>
+      </div>
+
+      {mobileMenuOpen && (
+        <nav
+          aria-label="Navigation mobile"
+          className="md:hidden border-t border-white/[0.06] bg-[#0B0B0E] px-5 py-3"
+        >
+          <div className="flex flex-col">
+            {NAV_LINKS.map((link) => (
+              <a
+                key={link.href}
+                href={link.href}
+                onClick={() => setMobileMenuOpen(false)}
+                className="py-3 text-sm font-medium text-[#D1D1D6] hover:text-white border-b border-white/[0.05] last:border-b-0"
+              >
+                {link.label}
+              </a>
+            ))}
+          </div>
+        </nav>
+      )}
+    </header>
+  );
+}
+
+===== FICHIER: src/components/InstallGuide.tsx =====
+import { Check, Copy, Download } from 'lucide-react';
+import { useState } from 'react';
+import { EXTENSION_UUID, getFedoraInstallCommand } from '../utils/extensionGenerator';
+
+interface InstallGuideProps {
+  onDownload: () => void;
+  isDownloading: boolean;
+}
+
+interface CommandBlockProps {
+  id: string;
+  label: string;
+  command: string;
+  copiedId: string | null;
+  onCopy: (id: string, text: string) => void;
+}
+
+function CommandBlock({ id, label, command, copiedId, onCopy }: CommandBlockProps) {
+  return (
+    <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between rounded-xl bg-[#0D0D10] px-4 py-3 ring-1 ring-white/[0.08]">
+      <code className="font-mono text-xs sm:text-[12.5px] leading-relaxed text-[#E5E5EA] break-words whitespace-pre-wrap min-w-0">
+        {command}
+      </code>
+      <button
+        type="button"
+        onClick={() => onCopy(id, command)}
+        aria-label={`Copier : ${label}`}
+        className="inline-flex self-start sm:self-center items-center gap-1.5 rounded-lg bg-white/[0.08] px-2.5 py-1.5 text-xs font-medium text-[#F5F5F7] hover:bg-white/[0.15] transition-colors shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0A84FF]"
+      >
+        {copiedId === id ? (
+          <>
+            <Check className="h-3.5 w-3.5 text-[#30D158]" aria-hidden="true" />
+            <span>Copié</span>
+          </>
+        ) : (
+          <>
+            <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Copier</span>
+          </>
+        )}
+      </button>
+    </div>
+  );
+}
+
+export function InstallGuide({ onDownload, isDownloading }: InstallGuideProps) {
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  const handleCopy = async (id: string, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedId(id);
+      window.setTimeout(() => setCopiedId(null), 1800);
+    } catch {
+      // Clipboard blocked in restricted iframe
+    }
+  };
+
+  const depsCmd = 'sudo dnf install -y glib2-devel unzip gnome-extensions-app rsms-inter-fonts';
+  const installCmd = getFedoraInstallCommand();
+  const prefsCmd = `gnome-extensions prefs ${EXTENSION_UUID}`;
+  const infoCmd = `gnome-extensions info ${EXTENSION_UUID}`;
+  const removeCmd = `bash /tmp/ilot/uninstall.sh`;
+
+  return (
+    <section id="installation" className="border-t border-white/[0.07] py-20 sm:py-24">
+      <div className="mx-auto max-w-[1200px] px-5 sm:px-8">
+        <div className="max-w-2xl pb-12">
+          <p className="text-xs font-medium text-[#98989D] mb-2">
+            Guide Fedora Workstation · Wayland et X11
+          </p>
+          <h2 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-[#F5F5F7]">
+            Installer Îlot v12 en trois étapes
+          </h2>
+          <p className="mt-3 text-base text-[#98989D] leading-relaxed">
+            L’archive contient vos réglages actuels, le script d’installation automatique et la fenêtre de préférences native Libadwaita.
+          </p>
+        </div>
+
+        <div className="divide-y divide-white/[0.07] border-t border-b border-white/[0.07]">
+          {/* Step 1 */}
+          <div className="grid grid-cols-1 gap-4 py-8 lg:grid-cols-12 lg:gap-8">
+            <div className="lg:col-span-4">
+              <h3 className="font-display text-lg font-semibold text-[#F5F5F7]">
+                01. Télécharger l’archive
+              </h3>
+              <p className="mt-1.5 text-sm text-[#98989D] leading-relaxed">
+                Récupérez <span className="font-mono text-[#D1D1D6]">{EXTENSION_UUID}.zip</span> dans votre dossier Téléchargements.
+              </p>
+            </div>
+            <div className="lg:col-span-8 flex flex-col justify-center gap-4">
+              <div>
+                <button
+                  type="button"
+                  onClick={onDownload}
+                  disabled={isDownloading}
+                  className="inline-flex items-center gap-2 rounded-full bg-[#F5F5F7] px-5 py-2.5 text-xs font-semibold text-[#070708] hover:bg-white transition-colors disabled:opacity-60 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0A84FF]"
+                >
+                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{isDownloading ? 'Préparation…' : `Télécharger ${EXTENSION_UUID}.zip`}</span>
+                </button>
+              </div>
+              <p className="text-xs text-[#98989D]">
+                Prérequis Fedora + police style Apple (<code className="font-mono text-[#D1D1D6]">rsms-inter-fonts</code>) :
+              </p>
+              <CommandBlock id="deps" label="dépendances Fedora" command={depsCmd} copiedId={copiedId} onCopy={handleCopy} />
+            </div>
+          </div>
+
+          {/* Step 2 */}
+          <div className="grid grid-cols-1 gap-4 py-8 lg:grid-cols-12 lg:gap-8">
+            <div className="lg:col-span-4">
+              <h3 className="font-display text-lg font-semibold text-[#F5F5F7]">
+                02. Lancer le script d’installation
+              </h3>
+              <p className="mt-1.5 text-sm text-[#98989D] leading-relaxed">
+                Exécutez cette ligne dans le Terminal Fedora. Elle copie les fichiers, compile les schémas GSettings et active l’extension.
+              </p>
+            </div>
+            <div className="lg:col-span-8 flex flex-col justify-center">
+              <CommandBlock id="install" label="commande d'installation" command={installCmd} copiedId={copiedId} onCopy={handleCopy} />
+              <p className="mt-3 text-xs text-[#98989D]">
+                Si votre dossier est en anglais (<code className="font-mono text-[#D1D1D6]">~/Downloads</code>), remplacez simplement <code className="font-mono text-[#D1D1D6]">Téléchargements</code> par <code className="font-mono text-[#D1D1D6]">Downloads</code>.
+              </p>
+            </div>
+          </div>
+
+          {/* Step 3 */}
+          <div className="grid grid-cols-1 gap-4 py-8 lg:grid-cols-12 lg:gap-8">
+            <div className="lg:col-span-4">
+              <h3 className="font-display text-lg font-semibold text-[#F5F5F7]">
+                03. Recharger la session GNOME
+              </h3>
+              <p className="mt-1.5 text-sm text-[#98989D] leading-relaxed">
+                Sous Wayland (par défaut sur Fedora), fermez puis rouvrez votre session utilisateur. Sous X11, appuyez sur <span className="font-mono text-[#D1D1D6]">Alt+F2</span>, tapez <span className="font-mono text-[#D1D1D6]">r</span> puis Entrée.
+              </p>
+            </div>
+            <div className="lg:col-span-8 flex flex-col justify-center">
+              <p className="text-xs text-[#98989D]">
+                Après reconnexion, vérifiez que l’extension est bien chargée (<code className="font-mono text-[#D1D1D6]">ACTIVE</code>) :
+              </p>
+              <CommandBlock id="info" label="vérifier l'état de l'extension" command={infoCmd} copiedId={copiedId} onCopy={handleCopy} />
+              <p className="mt-4 text-xs text-[#98989D]">
+                Pour ajuster l’îlot plus tard depuis l’interface GTK4 / Libadwaita :
+              </p>
+              <CommandBlock id="prefs" label="ouvrir les préférences" command={prefsCmd} copiedId={copiedId} onCopy={handleCopy} />
+              <p className="mt-4 text-xs text-[#98989D]">
+                Désinstallation propre à tout moment :
+              </p>
+              <CommandBlock id="remove" label="désinstaller Îlot" command={removeCmd} copiedId={copiedId} onCopy={handleCopy} />
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+===== FICHIER: src/index.css =====
+@import "tailwindcss";
+
+@theme {
+  --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Inter", system-ui, sans-serif;
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Inter", system-ui, sans-serif;
+  --font-rounded: "SF Pro Rounded", "Nunito", "Inter", system-ui, sans-serif;
+  --font-mono: "SF Mono", "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    font-family: var(--font-sans);
+    background-color: #070708;
+    color: #f5f5f7;
+    letter-spacing: -0.011em;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+
+  h1, h2, h3, h4 {
+    font-family: var(--font-display);
+    letter-spacing: -0.024em;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum";
+}
+
+.island-spring {
+  transition-property: width, height, border-radius, transform, opacity, background-color, box-shadow;
+  will-change: width, height, border-radius, transform, opacity;
+}
+
+@keyframes eq-bar-1 {
+  0%, 100% { transform: scaleY(0.32); }
+  50% { transform: scaleY(1); }
+}
+
+@keyframes eq-bar-2 {
+  0%, 100% { transform: scaleY(0.75); }
+  45% { transform: scaleY(0.25); }
+}
+
+@keyframes eq-bar-3 {
+  0%, 100% { transform: scaleY(0.45); }
+  60% { transform: scaleY(0.95); }
+}
+
+@keyframes eq-bar-4 {
+  0%, 100% { transform: scaleY(0.85); }
+  35% { transform: scaleY(0.3); }
+}
+
+@keyframes wave-center-1 {
+  0%, 100% { transform: scaleY(0.28); }
+  50% { transform: scaleY(0.86); }
+}
+
+@keyframes wave-center-2 {
+  0%, 100% { transform: scaleY(0.68); }
+  45% { transform: scaleY(0.24); }
+}
+
+@keyframes wave-center-3 {
+  0%, 100% { transform: scaleY(0.38); }
+  55% { transform: scaleY(1); }
+}
+
+@keyframes wave-center-4 {
+  0%, 100% { transform: scaleY(0.82); }
+  40% { transform: scaleY(0.26); }
+}
+
+@keyframes wave-center-5 {
+  0%, 100% { transform: scaleY(0.46); }
+  62% { transform: scaleY(0.92); }
+}
+
+@keyframes wave-center-6 {
+  0%, 100% { transform: scaleY(0.26); }
+  48% { transform: scaleY(0.72); }
+}
+
+@keyframes ambient-breathe {
+  0%, 100% { transform: scale(0.92); opacity: 0.72; }
+  50% { transform: scale(1.08); opacity: 1; }
+}
+
+@keyframes ambient-halo {
+  0%, 100% { transform: scale(0.88); opacity: 0.3; }
+  50% { transform: scale(1.32); opacity: 0.7; }
+}
+
+@keyframes idle-bar-pulse {
+  0%, 100% { transform: scaleY(0.3); opacity: 0.45; }
+  50% { transform: scaleY(0.95); opacity: 0.95; }
+}
+
+.animate-eq-1 { animation: eq-bar-1 0.9s ease-in-out infinite; transform-origin: bottom; }
+.animate-eq-2 { animation: eq-bar-2 0.72s ease-in-out infinite; transform-origin: bottom; }
+.animate-eq-3 { animation: eq-bar-3 1.05s ease-in-out infinite; transform-origin: bottom; }
+.animate-eq-4 { animation: eq-bar-4 0.8s ease-in-out infinite; transform-origin: bottom; }
+
+.animate-wave-1 { animation: wave-center-1 0.92s ease-in-out infinite; transform-origin: center; }
+.animate-wave-2 { animation: wave-center-2 0.74s ease-in-out infinite; transform-origin: center; }
+.animate-wave-3 { animation: wave-center-3 1.06s ease-in-out infinite; transform-origin: center; }
+.animate-wave-4 { animation: wave-center-4 0.82s ease-in-out infinite; transform-origin: center; }
+.animate-wave-5 { animation: wave-center-5 0.98s ease-in-out infinite; transform-origin: center; }
+.animate-wave-6 { animation: wave-center-6 0.86s ease-in-out infinite; transform-origin: center; }
+
+.animate-ambient-breathe { animation: ambient-breathe 3.4s ease-in-out infinite; }
+.animate-ambient-halo { animation: ambient-halo 3.4s ease-in-out infinite; }
+.animate-idle-bar-1 { animation: idle-bar-pulse 2.4s ease-in-out infinite 0s; transform-origin: center; }
+.animate-idle-bar-2 { animation: idle-bar-pulse 2.4s ease-in-out infinite 0.28s; transform-origin: center; }
+.animate-idle-bar-3 { animation: idle-bar-pulse 2.4s ease-in-out infinite 0.56s; transform-origin: center; }
+.animate-idle-bar-4 { animation: idle-bar-pulse 2.4s ease-in-out infinite 0.84s; transform-origin: center; }
+.animate-idle-bar-5 { animation: idle-bar-pulse 2.4s ease-in-out infinite 1.12s; transform-origin: center; }
+.animate-idle-bar-6 { animation: idle-bar-pulse 2.4s ease-in-out infinite 1.4s; transform-origin: center; }
+.animate-idle-bar-7 { animation: idle-bar-pulse 2.4s ease-in-out infinite 1.68s; transform-origin: center; }
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .island-spring { transition-duration: 0.01ms !important; }
+  .animate-eq-1, .animate-eq-2, .animate-eq-3, .animate-eq-4,
+  .animate-wave-1, .animate-wave-2, .animate-wave-3, .animate-wave-4, .animate-wave-5, .animate-wave-6,
+  .animate-ambient-breathe, .animate-ambient-halo,
+  .animate-idle-bar-1, .animate-idle-bar-2, .animate-idle-bar-3, .animate-idle-bar-4, .animate-idle-bar-5, .animate-idle-bar-6, .animate-idle-bar-7 {
+    animation: none;
+    transform: none;
+  }
+}
+
+/* Custom sleek range input for macOS aesthetic */
+input[type="range"].apple-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+input[type="range"].apple-slider::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.14);
+}
+
+input[type="range"].apple-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  margin-top: -6px;
+  width: 16px;
+  height: 16px;
+  border-radius: 9999px;
+  background: #f5f5f7;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+  transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+input[type="range"].apple-slider:hover::-webkit-slider-thumb {
+  transform: scale(1.1);
+}
+
+input[type="range"].apple-slider:focus-visible {
+  outline: none;
+}
+
+input[type="range"].apple-slider:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 3px rgba(10, 132, 255, 0.5), 0 2px 6px rgba(0, 0, 0, 0.45);
+}
+
+input[type="range"].apple-slider::-moz-range-track {
+  height: 4px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.14);
+}
+
+input[type="range"].apple-slider::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border: none;
+  border-radius: 9999px;
+  background: #f5f5f7;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+}
+
+/* Custom subtle scrollbar for code viewer */
+.studio-scroll::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.studio-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.studio-scroll::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.14);
+  border-radius: 9999px;
+}
+
+.studio-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.24);
+}
+
+===== FICHIER: src/main.tsx =====
+import {createRoot} from 'react-dom/client';
+import App from './App.tsx';
+import './index.css';
+
+createRoot(document.getElementById('root')!).render(<App />);
+
+===== FICHIER: src/types/island.ts =====
+export type IslandMode = 'notch' | 'pill';
+
+export type AnimationPreset = 'macbook' | 'silk' | 'crisp';
+
+export type WallpaperId = 'aurora' | 'fedora' | 'titanium';
+
+export type IslandState =
+  | 'idle'
+  | 'media'
+  | 'timer'
+  | 'notification'
+  | 'osd'
+  | 'shelf';
+
+export type GnomeVersion = '45' | '46' | '47' | '48' | '49' | '50';
+
+export type ExtensionPresetId = 'macbook-pro' | 'minimal' | 'studio';
+
+export type FontFamilyId = 'sf-pro' | 'inter' | 'sf-rounded' | 'adwaita';
+
+export type FontWeightId = 'regular' | 'medium' | 'semibold';
+
+export type LetterSpacingId = 'tight' | 'normal' | 'relaxed';
+
+export type IdleContentMode = 'ambient' | 'wave' | 'dot' | 'clock' | 'minimal';
+
+export type ClockFormat = '24h' | '12h';
+
+export type MediaIndicatorMode = 'equalizer' | 'art-only' | 'minimal';
+
+export type DefaultTabId = 'media' | 'timer';
+
+export interface IslandModules {
+  media: boolean;
+  notifications: boolean;
+  timer: boolean;
+  osd: boolean;
+  shelf: boolean;
+}
+
+export interface IslandConfig {
+  // Apparence & géométrie
+  mode: IslandMode;
+  compactWidth: number;
+  compactHeight: number;
+  expandedWidth: number;
+  cornerRadius: number;
+  earSize: number;
+  topOffset: number;
+  horizontalOffset: number;
+  surfaceOpacity: number;
+  surfaceColor: string;
+  specularBorder: boolean;
+  accentColor: string;
+
+  // Typographie Apple
+  fontFamily: FontFamilyId;
+  fontScale: number;
+  fontWeight: FontWeightId;
+  letterSpacing: LetterSpacingId;
+  tabularNums: boolean;
+
+  // Animation
+  animationPreset: AnimationPreset;
+  animationDurationMs: number;
+  animateEqualizer: boolean;
+
+  // Comportement & affichage
+  expandOnHover: boolean;
+  hoverDelayMs: number;
+  autoCollapseSec: number;
+  idleContent: IdleContentMode;
+  clockFormat: ClockFormat;
+  showSeconds: boolean;
+  compactShowTitle: boolean;
+  mediaIndicator: MediaIndicatorMode;
+  defaultTab: DefaultTabId;
+  hideClockOnBar: boolean;
+  hideOnFullscreen: boolean;
+
+  // Fonctions avancées v12
+  adaptiveAlbumColor: boolean;
+  privacyIndicators: boolean;
+  liveActivities: boolean;
+
+  // Minuteur
+  defaultTimerMin: number;
+
+  // Cible & aperçu
+  gnomeVersion: GnomeVersion;
+  wallpaper: WallpaperId;
+  modules: IslandModules;
+}
+
+export interface ShelfFile {
+  id: string;
+  name: string;
+  sizeLabel: string;
+  kind: 'image' | 'doc' | 'archive' | 'code';
+}
+
+export interface GeneratedFile {
+  path: string;
+  filename: string;
+  language: 'javascript' | 'css' | 'json' | 'xml' | 'bash';
+  description: string;
+  content: string;
+}
+
+export interface DemoTrack {
+  id: string;
+  title: string;
+  artist: string;
+  album: string;
+  durationSec: number;
+  source: string;
+}
+
+===== FICHIER: src/utils/configValidation.ts =====
+import type {
+  AnimationPreset,
+  ClockFormat,
+  DefaultTabId,
+  ExtensionPresetId,
+  FontFamilyId,
+  FontWeightId,
+  GnomeVersion,
+  IdleContentMode,
+  IslandConfig,
+  LetterSpacingId,
+  MediaIndicatorMode,
+} from '../types/island';
+
+export const DEFAULT_CONFIG: IslandConfig = {
+  mode: 'notch',
+  compactWidth: 168,
+  compactHeight: 32,
+  expandedWidth: 396,
+  cornerRadius: 18,
+  earSize: 12,
+  topOffset: 0,
+  horizontalOffset: 0,
+  surfaceOpacity: 100,
+  surfaceColor: '#000000',
+  specularBorder: true,
+  accentColor: '#0A84FF',
+
+  fontFamily: 'sf-pro',
+  fontScale: 100,
+  fontWeight: 'medium',
+  letterSpacing: 'tight',
+  tabularNums: true,
+
+  animationPreset: 'macbook',
+  animationDurationMs: 420,
+  animateEqualizer: true,
+
+  expandOnHover: true,
+  hoverDelayMs: 80,
+  autoCollapseSec: 0,
+  idleContent: 'ambient',
+  clockFormat: '24h',
+  showSeconds: false,
+  compactShowTitle: true,
+  mediaIndicator: 'equalizer',
+  defaultTab: 'media',
+  hideClockOnBar: true,
+  hideOnFullscreen: true,
+
+  adaptiveAlbumColor: true,
+  privacyIndicators: true,
+  liveActivities: true,
+
+  defaultTimerMin: 5,
+
+  gnomeVersion: '50',
+  wallpaper: 'aurora',
+  modules: {
+    media: true,
+    notifications: true,
+    timer: true,
+    osd: true,
+    shelf: true,
+  },
+};
+
+export const FONT_FAMILIES: Record<
+  FontFamilyId,
+  { label: string; badge: string; description: string; cssStack: string; sampleTitle: string }
+> = {
+  'sf-pro': {
+    label: 'Apple SF Pro',
+    badge: 'Défaut',
+    description: 'Utilise SF Pro sur macOS et Inter / Adwaita Sans sous Fedora.',
+    cssStack: '-apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Inter", "Adwaita Sans", sans-serif',
+    sampleTitle: 'Lumière d’hiver · 09:41',
+  },
+  inter: {
+    label: 'Inter',
+    badge: 'Recommandé Fedora',
+    description: 'Néo-grotesque ultra proche de San Francisco, disponible en RPM.',
+    cssStack: '"Inter", "Adwaita Sans", "Cantarell", sans-serif',
+    sampleTitle: 'Lumière d’hiver · 09:41',
+  },
+  'sf-rounded': {
+    label: 'SF Rounded',
+    badge: 'Doux',
+    description: 'Terminaisons arrondies inspirées d’Apple Watch et des widgets macOS.',
+    cssStack: '"SF Pro Rounded", "Nunito", "Inter", "Adwaita Sans", sans-serif',
+    sampleTitle: 'Lumière d’hiver · 09:41',
+  },
+  adwaita: {
+    label: 'Adwaita Sans',
+    badge: 'Natif GNOME',
+    description: 'Police système par défaut de Fedora 42+ / GNOME 48–50.',
+    cssStack: '"Adwaita Sans", "Cantarell", sans-serif',
+    sampleTitle: 'Lumière d’hiver · 09:41',
+  },
+};
+
+export const FONT_WEIGHT_OPTIONS: Record<
+  FontWeightId,
+  { label: string; body: number; heading: number; clock: number }
+> = {
+  regular: { label: 'Fin', body: 400, heading: 600, clock: 500 },
+  medium: { label: 'Équilibré', body: 500, heading: 600, clock: 600 },
+  semibold: { label: 'Affirmé', body: 600, heading: 700, clock: 700 },
+};
+
+export const LETTER_SPACING_OPTIONS: Record<
+  LetterSpacingId,
+  { label: string; em: string; px: number }
+> = {
+  tight: { label: 'Serré', em: '-0.02em', px: -0.2 },
+  normal: { label: 'Normal', em: '0em', px: 0 },
+  relaxed: { label: 'Aéré', em: '0.02em', px: 0.3 },
+};
+
+export const SURFACE_COLORS = [
+  { label: 'Noir OLED', value: '#000000' },
+  { label: 'Graphite', value: '#0B0B0D' },
+  { label: 'Titane sombre', value: '#141418' },
+];
+
+export const TIMER_PRESET_MINUTES = [1, 5, 10, 15, 25, 45];
+
+export const PRESET_CONFIGS: Record<
+  ExtensionPresetId,
+  { label: string; summary: string; patch: Partial<IslandConfig> }
+> = {
+  'macbook-pro': {
+    label: 'MacBook Pro',
+    summary: 'Encoche noire OLED fusionnée, courbes concaves et typographie Apple SF Pro.',
+    patch: {
+      mode: 'notch',
+      compactWidth: 188,
+      compactHeight: 32,
+      expandedWidth: 396,
+      cornerRadius: 18,
+      earSize: 12,
+      topOffset: 0,
+      horizontalOffset: 0,
+      surfaceOpacity: 100,
+      surfaceColor: '#000000',
+      specularBorder: false,
+      fontFamily: 'sf-pro',
+      fontScale: 100,
+      fontWeight: 'medium',
+      letterSpacing: 'tight',
+      animationPreset: 'macbook',
+      animationDurationMs: 420,
+      expandOnHover: true,
+      hoverDelayMs: 80,
+      autoCollapseSec: 0,
+      idleContent: 'ambient',
+      hideClockOnBar: true,
+    },
+  },
+  minimal: {
+    label: 'Pilule discrète',
+    summary: 'Compacte et flottante, idéale pour les écrans 13 ou 14 pouces.',
+    patch: {
+      mode: 'pill',
+      compactWidth: 156,
+      compactHeight: 30,
+      expandedWidth: 368,
+      cornerRadius: 20,
+      earSize: 10,
+      topOffset: 6,
+      horizontalOffset: 0,
+      surfaceOpacity: 92,
+      surfaceColor: '#0B0B0D',
+      specularBorder: true,
+      fontFamily: 'inter',
+      fontScale: 95,
+      fontWeight: 'medium',
+      letterSpacing: 'tight',
+      animationPreset: 'crisp',
+      animationDurationMs: 280,
+      expandOnHover: false,
+      hoverDelayMs: 120,
+      autoCollapseSec: 6,
+      idleContent: 'dot',
+      hideClockOnBar: true,
+    },
+  },
+  studio: {
+    label: 'Studio large',
+    summary: 'Plus ample avec courbe soyeuse, texte lisible et tous les modules actifs.',
+    patch: {
+      mode: 'notch',
+      compactWidth: 224,
+      compactHeight: 36,
+      expandedWidth: 440,
+      cornerRadius: 22,
+      earSize: 14,
+      topOffset: 0,
+      horizontalOffset: 0,
+      surfaceOpacity: 100,
+      surfaceColor: '#000000',
+      specularBorder: false,
+      fontFamily: 'sf-pro',
+      fontScale: 106,
+      fontWeight: 'semibold',
+      letterSpacing: 'tight',
+      animationPreset: 'silk',
+      animationDurationMs: 520,
+      expandOnHover: true,
+      hoverDelayMs: 60,
+      autoCollapseSec: 0,
+      idleContent: 'ambient',
+      hideClockOnBar: true,
+      modules: {
+        media: true,
+        notifications: true,
+        timer: true,
+        osd: true,
+        shelf: true,
+      },
+    },
+  },
+};
+
+export const ANIMATION_CURVES: Record<
+  AnimationPreset,
+  { label: string; description: string; cssEasing: string; clutterMode: string }
+> = {
+  macbook: {
+    label: 'Ressort MacBook',
+    description: 'Rebond subtil et arrêt velouté façon macOS',
+    cssEasing: 'cubic-bezier(0.22, 1.18, 0.36, 1)',
+    clutterMode: 'Clutter.AnimationMode.EASE_OUT_BACK',
+  },
+  silk: {
+    label: 'Soie',
+    description: 'Décélération fluide sans rebond, ultra apaisante',
+    cssEasing: 'cubic-bezier(0.16, 1, 0.3, 1)',
+    clutterMode: 'Clutter.AnimationMode.EASE_OUT_EXPO',
+  },
+  crisp: {
+    label: 'Précis',
+    description: 'Réponse immédiate et nette pour la productivité',
+    cssEasing: 'cubic-bezier(0.2, 0.9, 0.3, 1)',
+    clutterMode: 'Clutter.AnimationMode.EASE_OUT_QUART',
+  },
+};
+
+export const ACCENT_COLORS = [
+  { label: 'Bleu Apple', value: '#0A84FF' },
+  { label: 'Bleu Fedora', value: '#51A2DA' },
+  { label: 'Ambre', value: '#FF9F0A' },
+  { label: 'Menthe', value: '#30D158' },
+  { label: 'Corail', value: '#FF453A' },
+  { label: 'Indigo', value: '#BF5AF2' },
+  { label: 'Titane', value: '#E5E5EA' },
+];
+
+export const GNOME_VERSIONS: Array<{ value: GnomeVersion; fedoraLabel: string }> = [
+  { value: '45', fedoraLabel: 'Fedora 39' },
+  { value: '46', fedoraLabel: 'Fedora 40' },
+  { value: '47', fedoraLabel: 'Fedora 41' },
+  { value: '48', fedoraLabel: 'Fedora 42' },
+  { value: '49', fedoraLabel: 'Fedora 43' },
+  { value: '50', fedoraLabel: 'Fedora 44' },
+];
+
+export function clamp(value: number, min: number, max: number): number {
+  if (!Number.isFinite(value)) return min;
+  return Math.min(max, Math.max(min, Math.round(value)));
+}
+
+export function sanitizeHexColor(hex: string, fallback = '#0A84FF'): string {
+  const cleaned = hex.trim();
+  return /^#[0-9a-fA-F]{6}$/.test(cleaned) ? cleaned.toUpperCase() : fallback;
+}
+
+export function hexToRgba(hex: string, alpha: number): string {
+  const safe = sanitizeHexColor(hex);
+  const r = parseInt(safe.slice(1, 3), 16);
+  const g = parseInt(safe.slice(3, 5), 16);
+  const b = parseInt(safe.slice(5, 7), 16);
+  const clampedAlpha = Math.max(0, Math.min(1, alpha));
+  return `rgba(${r}, ${g}, ${b}, ${clampedAlpha.toFixed(2)})`;
+}
+
+export function hexToRgbNormalized(hex: string): [number, number, number] {
+  const safe = sanitizeHexColor(hex, '#000000');
+  const r = parseInt(safe.slice(1, 3), 16) / 255;
+  const g = parseInt(safe.slice(3, 5), 16) / 255;
+  const b = parseInt(safe.slice(5, 7), 16) / 255;
+  return [Number(r.toFixed(3)), Number(g.toFixed(3)), Number(b.toFixed(3))];
+}
+
+export function sanitizeConfig(raw: Partial<IslandConfig>): IslandConfig {
+  const mode = raw.mode === 'pill' ? 'pill' : 'notch';
+  const preset: AnimationPreset =
+    raw.animationPreset === 'silk' || raw.animationPreset === 'crisp'
+      ? raw.animationPreset
+      : 'macbook';
+  const gnomeVersion: GnomeVersion =
+    raw.gnomeVersion === '45' ||
+    raw.gnomeVersion === '46' ||
+    raw.gnomeVersion === '47' ||
+    raw.gnomeVersion === '48' ||
+    raw.gnomeVersion === '49' ||
+    raw.gnomeVersion === '50'
+      ? raw.gnomeVersion
+      : '50';
+  const wallpaper =
+    raw.wallpaper === 'fedora' || raw.wallpaper === 'titanium' ? raw.wallpaper : 'aurora';
+  const fontFamily: FontFamilyId =
+    raw.fontFamily === 'inter' ||
+    raw.fontFamily === 'sf-rounded' ||
+    raw.fontFamily === 'adwaita'
+      ? raw.fontFamily
+      : 'sf-pro';
+  const fontWeight: FontWeightId =
+    raw.fontWeight === 'regular' || raw.fontWeight === 'semibold'
+      ? raw.fontWeight
+      : 'medium';
+  const letterSpacing: LetterSpacingId =
+    raw.letterSpacing === 'normal' || raw.letterSpacing === 'relaxed'
+      ? raw.letterSpacing
+      : 'tight';
+  const idleContent: IdleContentMode =
+    raw.idleContent === 'wave' ||
+    raw.idleContent === 'dot' ||
+    raw.idleContent === 'clock' ||
+    raw.idleContent === 'minimal'
+      ? raw.idleContent
+      : 'ambient';
+  const clockFormat: ClockFormat = raw.clockFormat === '12h' ? '12h' : '24h';
+  const mediaIndicator: MediaIndicatorMode =
+    raw.mediaIndicator === 'art-only' || raw.mediaIndicator === 'minimal'
+      ? raw.mediaIndicator
+      : 'equalizer';
+  const defaultTab: DefaultTabId = raw.defaultTab === 'timer' ? 'timer' : 'media';
+
+  const defaultTimerMin = TIMER_PRESET_MINUTES.includes(raw.defaultTimerMin ?? 5)
+    ? (raw.defaultTimerMin as number)
+    : DEFAULT_CONFIG.defaultTimerMin;
+
+  return {
+    mode,
+    compactWidth: clamp(raw.compactWidth ?? DEFAULT_CONFIG.compactWidth, 50, 280),
+    compactHeight: clamp(raw.compactHeight ?? DEFAULT_CONFIG.compactHeight, 26, 44),
+    expandedWidth: clamp(raw.expandedWidth ?? DEFAULT_CONFIG.expandedWidth, 360, 480),
+    cornerRadius: clamp(raw.cornerRadius ?? DEFAULT_CONFIG.cornerRadius, 10, 28),
+    earSize: mode === 'notch' ? clamp(raw.earSize ?? DEFAULT_CONFIG.earSize, 6, 18) : 0,
+    topOffset: mode === 'notch' ? 0 : clamp(raw.topOffset ?? 6, 2, 16),
+    horizontalOffset: clamp(raw.horizontalOffset ?? 0, -300, 300),
+    surfaceOpacity: clamp(raw.surfaceOpacity ?? DEFAULT_CONFIG.surfaceOpacity, 70, 100),
+    surfaceColor: sanitizeHexColor(raw.surfaceColor ?? DEFAULT_CONFIG.surfaceColor, '#000000'),
+    specularBorder: Boolean(raw.specularBorder ?? DEFAULT_CONFIG.specularBorder),
+    accentColor: sanitizeHexColor(raw.accentColor ?? DEFAULT_CONFIG.accentColor),
+
+    fontFamily,
+    fontScale: clamp(raw.fontScale ?? DEFAULT_CONFIG.fontScale, 85, 120),
+    fontWeight,
+    letterSpacing,
+    tabularNums: Boolean(raw.tabularNums ?? DEFAULT_CONFIG.tabularNums),
+
+    animationPreset: preset,
+    animationDurationMs: clamp(
+      raw.animationDurationMs ?? DEFAULT_CONFIG.animationDurationMs,
+      180,
+      700
+    ),
+    animateEqualizer: Boolean(raw.animateEqualizer ?? DEFAULT_CONFIG.animateEqualizer),
+
+    expandOnHover: Boolean(raw.expandOnHover ?? DEFAULT_CONFIG.expandOnHover),
+    hoverDelayMs: clamp(raw.hoverDelayMs ?? DEFAULT_CONFIG.hoverDelayMs, 0, 500),
+    autoCollapseSec: clamp(raw.autoCollapseSec ?? DEFAULT_CONFIG.autoCollapseSec, 0, 15),
+    idleContent,
+    clockFormat,
+    showSeconds: Boolean(raw.showSeconds ?? DEFAULT_CONFIG.showSeconds),
+    compactShowTitle: Boolean(raw.compactShowTitle ?? DEFAULT_CONFIG.compactShowTitle),
+    mediaIndicator,
+    defaultTab,
+    hideClockOnBar: Boolean(raw.hideClockOnBar ?? DEFAULT_CONFIG.hideClockOnBar),
+    hideOnFullscreen: Boolean(raw.hideOnFullscreen ?? DEFAULT_CONFIG.hideOnFullscreen),
+
+    adaptiveAlbumColor: Boolean(raw.adaptiveAlbumColor ?? DEFAULT_CONFIG.adaptiveAlbumColor),
+    privacyIndicators: Boolean(raw.privacyIndicators ?? DEFAULT_CONFIG.privacyIndicators),
+    liveActivities: Boolean(raw.liveActivities ?? DEFAULT_CONFIG.liveActivities),
+
+    defaultTimerMin,
+
+    gnomeVersion,
+    wallpaper,
+    modules: {
+      media: Boolean(raw.modules?.media ?? true),
+      notifications: Boolean(raw.modules?.notifications ?? true),
+      timer: Boolean(raw.modules?.timer ?? true),
+      osd: Boolean(raw.modules?.osd ?? true),
+      shelf: Boolean(raw.modules?.shelf ?? true),
+    },
+  };
+}
+
+export function formatClock(
+  date: Date,
+  clockFormat: ClockFormat = '24h',
+  showSeconds = false
+): string {
+  let hours = date.getHours();
+  const mins = String(date.getMinutes()).padStart(2, '0');
+  const secs = String(date.getSeconds()).padStart(2, '0');
+  if (clockFormat === '12h') {
+    const suffix = hours >= 12 ? ' PM' : ' AM';
+    hours = hours % 12 || 12;
+    return `${hours}:${mins}${showSeconds ? `:${secs}` : ''}${suffix}`;
+  }
+  return `${String(hours).padStart(2, '0')}:${mins}${showSeconds ? `:${secs}` : ''}`;
+}
+
+export function formatSeconds(totalSeconds: number): string {
+  const safe = Math.max(0, Math.floor(totalSeconds));
+  const mins = Math.floor(safe / 60);
+  const secs = safe % 60;
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
+
+export function formatFileSize(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 Ko';
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} Ko`;
+  return `${(bytes / (1024 * 1024)).toFixed(1).replace('.', ',')} Mo`;
+}
+
+export function inferFileKind(filename: string): 'image' | 'doc' | 'archive' | 'code' {
+  const lower = filename.toLowerCase();
+  if (/\.(png|jpe?g|webp|svg|gif|avif)$/.test(lower)) return 'image';
+  if (/\.(zip|tar|gz|xz|7z|rpm)$/.test(lower)) return 'archive';
+  if (/\.(ts|tsx|js|jsx|py|rs|sh|json|css|html|xml)$/.test(lower)) return 'code';
+  return 'doc';
+}
+
+===== FICHIER: src/utils/extraOptions.ts =====
+// Source unique des options avancées : site, schéma GSettings et préférences
+export type ExtraValue = boolean | number | string;
+export interface ExtraOption {
+  key: string; label: string; group: string; value: ExtraValue;
+  min?: number; max?: number; choices?: [string, string][];
+}
+const o = (group: string, key: string, label: string, value: ExtraValue, rest: Partial<ExtraOption> = {}) =>
+  ({ group, key, label, value, ...rest });
+const COLORS: [string, string][] = [['auto', 'Selon la pochette'], ['#ffffff', 'Blanc'], ['#30d158', 'Vert'],
+  ['#0a84ff', 'Bleu'], ['#ff9f0a', 'Orange'], ['#ff375f', 'Rose']];
+
+export const EXTRA_OPTIONS: ExtraOption[] = [
+  o('Intégration', 'native-mode', 'Mode intégré (îlot fondu dans la barre)', true),
+  o('Intégration', 'bar-color', 'Couleur de la barre en mode intégré', '#000000',
+    { choices: [['#000000', 'Noir'], ['#0b0b0d', 'Graphite'], ['rgba(0,0,0,0.85)', 'Noir translucide']] }),
+  o('Intégration', 'top-distance', 'Distance du haut (-1 = auto)', -1, { min: -1, max: 40 }),
+  o('Intégration', 'card-radius', 'Arrondi de la carte ouverte', 44, { min: 16, max: 44 }),
+  o('Intégration', 'wave-color', 'Couleur des ondes', 'auto', { choices: COLORS }),
+  o('Écrans', 'monitor-index', 'Écran (-1 = principal)', -1, { min: -1, max: 7 }),
+  o('Écrans', 'hide-sharing', 'Masquer pendant un partage d’écran', true),
+  o('Écrans', 'lock-screen-pill', 'Pilule sur l’écran verrouillé', true),
+  o('Gestes', 'swipe-tracks', 'Balayage horizontal : changer de morceau', true),
+  o('Gestes', 'enable-dual-activity', 'Deux activités à la fois', true),
+  o('Alertes', 'enable-command-alert', 'Fin de commande', true),
+  o('Alertes', 'command-min-seconds', 'Durée minimale d’une commande (s)', 10, { min: 3, max: 600 }),
+  o('Alertes', 'enable-dnd-alert', 'Ne pas déranger', true),
+  o('Alertes', 'enable-screenshot-action', 'Miniature de capture', true),
+  o('Alertes', 'enable-usb-alert', 'Clé USB et éjection', true),
+  o('Alertes', 'action-duration-sec', 'Durée du bouton d’action (s)', 6, { min: 3, max: 30 }),
+  o('Alertes', 'enable-calendar-alert', 'Rappel de rendez-vous', true),
+  o('Alertes', 'calendar-lead-minutes', 'Rappel avant le rendez-vous (min)', 10, { min: 1, max: 60 }),
+  o('Surveillance', 'monitored-sites', 'Sites à surveiller (séparés par des virgules)', ''),
+  o('Surveillance', 'health-interval-minutes', 'Intervalle de vérification (min)', 5, { min: 1, max: 60 }),
+  o('Surveillance', 'disk-threshold', 'Alerte disque sous (% libre, 0 = jamais)', 10, { min: 0, max: 50 }),
+];
+
+const STORE = 'ilot-extra-options';
+
+// Toute valeur inconnue, hors bornes ou du mauvais type revient au défaut
+export function cleanExtras(raw: unknown): Record<string, ExtraValue> {
+  const input = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  return Object.fromEntries(EXTRA_OPTIONS.map((opt) => {
+    let v = input[opt.key];
+    if (typeof v !== typeof opt.value) v = opt.value;
+    if (typeof v === 'number') v = Math.round(Math.min(opt.max!, Math.max(opt.min!, v || 0)));
+    if (opt.choices && !opt.choices.some(([id]) => id === v)) v = opt.value;
+    return [opt.key, v as ExtraValue];
+  }));
+}
+
+export function loadExtras() {
+  try {
+    return cleanExtras(JSON.parse(globalThis.localStorage?.getItem(STORE) ?? '{}'));
+  } catch {
+    return cleanExtras({});
+  }
+}
+
+export function saveExtras(values: Record<string, ExtraValue>) {
+  try {
+    globalThis.localStorage?.setItem(STORE, JSON.stringify(values));
+  } catch { /* stockage indisponible */ }
+}
+
+const xml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+export function extraSchemaKeys(values = loadExtras()) {
+  return EXTRA_OPTIONS.map(({ key, min, max }) => {
+    const v = values[key];
+    const type = typeof v === 'boolean' ? 'b' : typeof v === 'number' ? 'i' : 's';
+    const def = type === 's' ? `'${xml(String(v).replace(/\\/g, '\\\\').replace(/'/g, "\\'"))}'` : String(v);
+    const range = type === 'i' ? `<range min="${min}" max="${max}"/>` : '';
+    return `    <key name="${key}" type="${type}"><default>${def}</default>${range}</key>\n`;
+  }).join('');
+}
+
+===== FICHIER: src/utils/upgrades.ts =====
+// Applique la dernière version de l'extension par-dessus les fichiers générés
+import type { IslandConfig } from '../types/island';
+import { generateAllExtensionFiles as generateBase } from './extensionGenerator';
+import extensionJs from '../extension/extension.js?raw';
+import prefsJs from '../extension/prefs.js?raw';
+import css from '../extension/upgrades.css?raw';
+import keys from '../extension/keys.xml?raw';
+import activities from '../extension/activities.js?raw';
+import lock from '../extension/lock.js?raw';
+import shell from '../extension/ilot-shell.sh?raw';
+import { EXTRA_OPTIONS, extraSchemaKeys } from './extraOptions';
+
+// Réglages qui ont déjà leur ligne dans les autres pages des préférences
+const HAS_ROW = /^(native-mode|top-distance|card-radius|wave-color|monitor-index|hide-sharing|swipe-tracks|enable-dual-activity|monitored-sites)$/;
+const rows = JSON.stringify(EXTRA_OPTIONS.filter((o) => !HAS_ROW.test(o.key)).map((o) =>
+  [o.key, o.label, typeof o.value === 'boolean' ? 'b' : typeof o.value === 'number' ? 'i' : 's', o.min ?? 0, o.max ?? 0]));
+
+const icons = import.meta.glob('../extension/icons/*.svg', { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
+
+const EXTRA_COPY = `cp -r "\${SCRIPT_DIR}/icons" "\${TARGET_DIR}/"
+cp "\${SCRIPT_DIR}/activities.js" "\${SCRIPT_DIR}/lock.js" "\${SCRIPT_DIR}/ilot-shell.sh" "\${TARGET_DIR}/"
+if ! grep -qs "ilot-shell.sh" "\${HOME}/.bashrc"; then
+  echo "[ -f \${TARGET_DIR}/ilot-shell.sh ] && . \${TARGET_DIR}/ilot-shell.sh" >> "\${HOME}/.bashrc"
+fi
+`;
+
+export function generateAllExtensionFiles(config: IslandConfig) {
+  const base = generateBase(config);
+  const files = base.map((file) => {
+    let content = file.content;
+    if (file.filename === 'extension.js') {
+      // Garde les constantes issues du configurateur
+      content = extensionJs.replace(/^const ([A-Z_]+) = .*;$/gm, (line, name) =>
+        file.content.match(new RegExp(`^const ${name} = .*;$`, 'm'))?.[0] ?? line);
+    } else if (file.filename === 'prefs.js') {
+      content = prefsJs.replace('__EXTRA_ROWS__', () => rows);
+    } else if (file.filename === 'stylesheet.css') {
+      content += `\n${css}`;
+    } else if (file.filename.endsWith('.gschema.xml')) {
+      content = content.replace('</schema>', () => `${keys.replace(/[ \t]*<key name="([a-z-]+)"[\s\S]*?<\/key>\n/g, (k, name) =>
+        EXTRA_OPTIONS.some((o) => o.key === name) ? '' : k)}${extraSchemaKeys()}  </schema>`);
+    } else if (file.filename === 'install.sh') {
+      content = content.replace('cp "${SCRIPT_DIR}/metadata.json"', (m) => EXTRA_COPY + m);
+    } else if (file.filename === 'metadata.json') {
+      const meta = JSON.parse(content);
+      meta['session-modes'] = ['user', 'unlock-dialog'];
+      meta['shell-version'] = [...new Set([...meta['shell-version'], '51'])];
+      content = JSON.stringify(meta, null, 2);
+    }
+    return { ...file, content };
+  });
+  const extra = (path: string, content: string) =>
+    ({ ...base[0], path, filename: path.split('/').pop()!, content });
+  return [
+    ...files,
+    extra('activities.js', activities),
+    extra('lock.js', lock),
+    extra('ilot-shell.sh', shell),
+    ...Object.entries(icons).map(([p, c]) => extra(`icons/${p.split('/').pop()}`, c)),
+  ];
+}
+
+===== FICHIER: src/utils/zipDownload.ts =====
+import JSZip from 'jszip';
+import type { IslandConfig } from '../types/island';
+import { EXTENSION_UUID } from './extensionGenerator';
+import { generateAllExtensionFiles } from './upgrades';
+
+export async function downloadExtensionZip(config: IslandConfig): Promise<string> {
+  const zip = new JSZip();
+  const files = generateAllExtensionFiles(config);
+
+  for (const file of files) {
+    const isScript = file.path.endsWith('.sh');
+    zip.file(file.path, file.content, {
+      unixPermissions: isScript ? '755' : '644',
+    });
+  }
+
+  const blob = await zip.generateAsync({
+    type: 'blob',
+    platform: 'UNIX',
+    compression: 'DEFLATE',
+    compressionOptions: { level: 9 },
+  });
+
+  const filename = `${EXTENSION_UUID}.zip`;
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+
+  return filename;
+}
+
+===== FICHIER: tsconfig.json =====
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "experimentalDecorators": true,
+    "useDefineForClassFields": false,
+    "module": "ESNext",
+    "types": ["vite/client"],
+    "lib": [
+      "ES2022",
+      "DOM",
+      "DOM.Iterable"
+    ],
+    "skipLibCheck": true,
+    "moduleResolution": "bundler",
+    "isolatedModules": true,
+    "moduleDetection": "force",
+    "allowJs": true,
+    "jsx": "react-jsx",
+    "paths": {
+      "@/*": [
+        "./*"
+      ]
+    },
+    "allowImportingTsExtensions": true,
+    "noEmit": true
+  },
+  "exclude": ["dist"]
+}
+
+===== FICHIER: vite.config.ts =====
+import tailwindcss from '@tailwindcss/vite';
+import react from '@vitejs/plugin-react';
+import fs from 'fs';
+import path from 'path';
+import {defineConfig} from 'vite';
+
+export default defineConfig(() => {
+  return {
+    plugins: [
+      react(),
+      tailwindcss(),
+      // Copies src/assets into dist/ so root-relative URLs like
+      // "/src/assets/images/..." (e.g. generate_image output) still resolve
+      // in production builds. Do not remove.
+      {
+        name: 'copy-unbundled-src-assets',
+        apply: 'build',
+        closeBundle(error?: Error): void {
+          if (error) {
+            return;
+          }
+          const distDir = path.resolve(__dirname, 'dist');
+          const srcAssets = path.resolve(__dirname, 'src/assets');
+          const distAssets = path.resolve(distDir, 'src/assets');
+          if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
+            fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
+          }
+        },
+      },
+    ],
+    // Pre-bundle pre-installed React hook libraries at boot so lazy discovery
+    // with HMR disabled cannot split React across mismatched .vite/deps hashes.
+    optimizeDeps: {
+      include: ['react', 'react-dom', 'react-dom/client', 'lucide-react'],
+    },
+    resolve: {
+      dedupe: ['react', 'react-dom'],
+      alias: {
+        '@': path.resolve(__dirname, '.'),
+      },
+    },
+    server: {
+      // HMR is disabled in AI Studio via DISABLE_HMR env var.
+      // Do not modify—file watching is disabled to prevent flickering during agent edits.
+      hmr: process.env.DISABLE_HMR !== 'true',
+      // Disable file watching when DISABLE_HMR is true to save CPU during agent edits.
+      watch: process.env.DISABLE_HMR === 'true' ? null : {},
+    },
+  };
+});

@@ -1,0 +1,47 @@
+    <key name="enable-dual-activity" type="b">
+      <default>true</default>
+      <summary>Afficher deux activités à la fois</summary>
+    </key>
+    <key name="swipe-tracks" type="b">
+      <default>true</default>
+      <summary>Balayage horizontal pour changer de morceau</summary>
+    </key>
+    <key name="hide-fullscreen" type="b">
+      <default>true</default>
+      <summary>Masquer en plein écran</summary>
+    </key>
+    <key name="hide-sharing" type="b">
+      <default>true</default>
+      <summary>Masquer pendant un partage d'écran</summary>
+    </key>
+    <key name="monitor-index" type="i">
+      <default>-1</default>
+      <range min="-1" max="7"/>
+      <summary>Écran cible (-1 = principal)</summary>
+    </key>
+    <key name="top-distance" type="i">
+      <default>-1</default>
+      <range min="-1" max="40"/>
+      <summary>Distance depuis le haut (-1 = auto)</summary>
+    </key>
+    <key name="card-radius" type="i">
+      <default>40</default>
+      <range min="16" max="44"/>
+      <summary>Arrondi de la carte ouverte</summary>
+    </key>
+    <key name="wave-color" type="s">
+      <default>'auto'</default>
+      <summary>Couleur des ondes musicales</summary>
+    </key>
+    <key name="style-preset" type="s">
+      <default>'apple'</default>
+      <summary>Profil de style actif</summary>
+    </key>
+    <key name="native-mode" type="b">
+      <default>true</default>
+      <summary>Mode intégré à la barre du haut</summary>
+    </key>
+    <key name="monitored-sites" type="s">
+      <default>''</default>
+      <summary>URLs à surveiller</summary>
+    </key>
