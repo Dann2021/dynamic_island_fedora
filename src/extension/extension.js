@@ -23,6 +23,7 @@ const ACCENT_RGB = [0.039, 0.518, 1];
 const DEFAULT_WIDTH = 152;
 const DEFAULT_EXPANDED_WIDTH = 400;
 const DEFAULT_HEIGHT = 30;
+const DEFAULT_INNER_HEIGHT = 26;
 const DEFAULT_HORIZONTAL_OFFSET = 0;
 const DEFAULT_DURATION_MS = 420;
 const DEFAULT_HOVER_DELAY_MS = 80;
@@ -32,6 +33,7 @@ const DEFAULT_EXPAND_ON_HOVER = true;
 const DEFAULT_HIDE_CLOCK = true;
 const DEFAULT_HIDE_FULLSCREEN = true;
 const DEFAULT_IDLE_CONTENT = 'cat';
+const DEFAULT_IDLE_LAYOUT = 'edges';
 const DEFAULT_CLOCK_FORMAT = '24h';
 const DEFAULT_SHOW_SECONDS = false;
 const DEFAULT_COMPACT_SHOW_TITLE = false;
@@ -855,9 +857,9 @@ export default class IlotExtension extends Extension {
             orientation: Clutter.Orientation.HORIZONTAL,
             style_class: 'ilot-compact-row',
             y_align: Clutter.ActorAlign.CENTER,
-            x_align: Clutter.ActorAlign.CENTER,
+            x_align: Clutter.ActorAlign.FILL,
             x_expand: true,
-            height: this._getCompactHeight(),
+            height: this._getCompactInnerHeight(),
         });
 
         this._idleLens = this._buildIdleLens(16);
@@ -1040,6 +1042,8 @@ export default class IlotExtension extends Extension {
         this._compactRow.add_child(this._compactNotifIcon);
         this._compactRow.add_child(this._compactNotifLabel);
         this._compactRow.add_child(this._idleLens);
+        this._compactRow.add_child(this._compactClock);
+        this._compactRow.add_child(this._compactTimer);
         this._compactRow.add_child(this._compactSpacer);
         this._compactRow.add_child(this._idleWaveBox);
         this._compactRow.add_child(this._idleCenterWaveBox);
@@ -1047,8 +1051,6 @@ export default class IlotExtension extends Extension {
         this._mediaSpacer = new St.Widget({x_expand: true, visible: false});
         this._compactRow.add_child(this._mediaSpacer);
         this._compactRow.add_child(this._compactTitle);
-        this._compactRow.add_child(this._compactClock);
-        this._compactRow.add_child(this._compactTimer);
         this._compactRow.add_child(this._compactRecLabel);
         this._compactRow.add_child(this._compactWaveBox);
         this._compactRow.add_child(this._privacyMicDot);
@@ -1061,6 +1063,7 @@ export default class IlotExtension extends Extension {
             track_hover: true,
             can_focus: true,
             x_expand: true,
+            x_align: Clutter.ActorAlign.FILL,
             y_align: Clutter.ActorAlign.CENTER,
             height: this._getCompactHeight(),
             child: this._compactRow,
@@ -2198,15 +2201,22 @@ export default class IlotExtension extends Extension {
 
     _getCompactHeight() {
         const bar = Main.layoutManager.panelBox?.height || 0;
-        if (this._isNative() && bar >= 24) return bar;
         const desired = this._getInt('compact-height', DEFAULT_HEIGHT);
-        const panelH = Main.layoutManager.panelBox?.height || 0;
-        if (panelH >= 24) {
+        if (this._isNative() && bar >= 24) {
+            return Math.min(Math.max(desired, bar), bar);
+        }
+        if (bar >= 24) {
             return IS_NOTCH_MODE
-                ? Math.min(desired, panelH)
-                : Math.min(desired, Math.max(22, panelH - 4));
+                ? Math.min(desired, bar)
+                : Math.min(desired, Math.max(22, bar - 4));
         }
         return desired;
+    }
+
+    _getCompactInnerHeight() {
+        const outerH = this._getCompactHeight();
+        const rawInner = this._getInt('compact-inner-height', DEFAULT_INNER_HEIGHT);
+        return Math.max(16, Math.min(outerH, rawInner));
     }
 
     _syncCompactContent() {
@@ -2216,11 +2226,22 @@ export default class IlotExtension extends Extension {
         const compactHeight = this._getCompactHeight();
         const hasMedia = this._mprisBusName !== null && this._trackTitle !== '';
         const showStrip = !this._expanded && !hasMedia && this._getBool('day-progress-bar', false);
-        const innerHeight = showStrip ? Math.max(20, compactHeight - 2) : compactHeight;
-        this._compactTrigger.set_height(innerHeight);
+        const maxInner = showStrip ? Math.max(16, compactHeight - 2) : compactHeight;
+        const innerHeight = Math.max(16, Math.min(maxInner, this._getCompactInnerHeight()));
+        this._compactTrigger.set_height(maxInner);
         this._compactRow.set_height(innerHeight);
+        this._compactTrigger.x_align = Clutter.ActorAlign.FILL;
 
-        if (compactWidth < 96) {
+        if (this._idleWaveBox) {
+            const waveMaxH = Math.max(8, Math.min(18, innerHeight - 6));
+            this._idleWaveBox.set_height(waveMaxH);
+        }
+        if (this._idleCenterWaveBox) {
+            const waveMaxH = Math.max(8, Math.min(18, innerHeight - 6));
+            this._idleCenterWaveBox.set_height(waveMaxH);
+        }
+
+        if (compactWidth < 84) {
             this._capsule.add_style_class_name('ilot-capsule-narrow');
             this._compactClock.add_style_class_name('ilot-compact-clock-narrow');
         } else {
@@ -2235,6 +2256,7 @@ export default class IlotExtension extends Extension {
         this._compactTrigger.show();
 
         const idleMode = this._getString('idle-content', DEFAULT_IDLE_CONTENT);
+        const idleEdges = this._getString('idle-layout', DEFAULT_IDLE_LAYOUT) !== 'center';
         const mediaInd = this._getString('media-indicator', DEFAULT_MEDIA_INDICATOR);
         const showTitle = this._getBool('compact-show-title', DEFAULT_COMPACT_SHOW_TITLE);
         const showPrivacy = this._getBool('enable-privacy-bt', DEFAULT_PRIVACY_BT);
@@ -2304,7 +2326,7 @@ export default class IlotExtension extends Extension {
             this._compactTimer.set_text(this._formatSeconds(this._timerRemainingSec));
             this._compactTimer.show();
             if (this._notifUnread) this._compactNotifDot.show();
-        } else if (hasMedia && compactWidth >= 84) {
+        } else if (hasMedia && compactWidth >= 76) {
             // Règle absolue Musique : pochette gauche + ondes droite, zéro point/icône parasite
             showingMedia = true;
             this._compactRow.x_align = Clutter.ActorAlign.FILL;
@@ -2316,24 +2338,45 @@ export default class IlotExtension extends Extension {
                 this._mediaSpacer.show();
             }
             if (mediaInd === 'equalizer') this._compactWaveBox.show();
+        } else if (hasMedia && compactWidth < 76) {
+            showingMedia = true;
+            this._compactRow.x_align = Clutter.ActorAlign.CENTER;
+            if (mediaInd === 'equalizer') this._compactWaveBox.show();
+            else this._compactArt.show();
         } else {
             if (['date', 'battery', 'kaomoji', 'custom-text', 'countdown', 'cpu', 'memory', 'sites', 'weather'].includes(idleMode)) {
-                this._compactRow.x_align = Clutter.ActorAlign.CENTER;
                 this._compactClock.set_text(this._idleText(idleMode));
                 this._compactClock.show();
-                if (this._notifUnread) this._compactNotifDot.show();
-            } else if (['cat', 'eyes', 'mochi', 'tux', 'cloud', 'hourglass', 'plant', 'binary-clock', 'day-progress', 'orbit', 'pulse', 'aurora', 'dot'].includes(idleMode)) {
-                this._compactRow.x_align = Clutter.ActorAlign.CENTER;
-                this._idleLens.show();
-                this._idleLens.queue_repaint();
-                if (this._notifUnread) this._compactNotifDot.show();
-            } else if (idleMode === 'ambient') {
-                this._idleLens.show();
-                if (compactWidth >= 100) {
+                if (idleEdges && compactWidth >= 112) {
                     this._compactRow.x_align = Clutter.ActorAlign.FILL;
                     this._compactSpacer.show();
+                    this._idleWaveBox.show();
+                    if (this._notifUnread && compactWidth >= 128) this._compactNotifDot.show();
+                } else {
+                    this._compactRow.x_align = Clutter.ActorAlign.CENTER;
                     if (this._notifUnread) this._compactNotifDot.show();
-                    else this._idleWaveBox.show();
+                }
+            } else if (['cat', 'eyes', 'mochi', 'tux', 'cloud', 'hourglass', 'plant', 'binary-clock', 'day-progress', 'orbit', 'pulse', 'aurora', 'dot'].includes(idleMode)) {
+                this._idleLens.show();
+                this._idleLens.queue_repaint();
+                if (idleEdges && compactWidth >= 82) {
+                    this._compactRow.x_align = Clutter.ActorAlign.FILL;
+                    this._compactSpacer.show();
+                    this._idleWaveBox.show();
+                    if (this._notifUnread && compactWidth >= 104) this._compactNotifDot.show();
+                } else {
+                    this._compactRow.x_align = Clutter.ActorAlign.CENTER;
+                    if (this._notifUnread && compactWidth >= 68) this._compactNotifDot.show();
+                }
+            } else if (idleMode === 'ambient') {
+                // Toujours garder les ondes visibles en mode ambient (jamais remplacées par le point bleu)
+                this._idleLens.show();
+                this._idleLens.queue_repaint();
+                if (compactWidth >= 68) {
+                    this._compactRow.x_align = Clutter.ActorAlign.FILL;
+                    this._compactSpacer.show();
+                    this._idleWaveBox.show();
+                    if (this._notifUnread && compactWidth >= 104) this._compactNotifDot.show();
                 } else {
                     this._compactRow.x_align = Clutter.ActorAlign.CENTER;
                     if (this._notifUnread) this._compactNotifDot.show();
@@ -2341,15 +2384,22 @@ export default class IlotExtension extends Extension {
             } else if (idleMode === 'wave' || idleMode === 'stereo') {
                 this._compactRow.x_align = Clutter.ActorAlign.CENTER;
                 this._idleCenterWaveBox.show();
-                if (this._notifUnread) this._compactNotifDot.show();
-            } else if (idleMode === 'clock' && compactWidth >= 68) {
-                this._compactRow.x_align = Clutter.ActorAlign.CENTER;
+                if (this._notifUnread && compactWidth >= 76) this._compactNotifDot.show();
+            } else if (idleMode === 'clock' && compactWidth >= 60) {
                 this._compactClock.set_text(this._formatNow());
                 this._compactClock.show();
-                if (this._notifUnread) this._compactNotifDot.show();
+                if (idleEdges && compactWidth >= 100) {
+                    this._compactRow.x_align = Clutter.ActorAlign.FILL;
+                    this._compactSpacer.show();
+                    this._idleWaveBox.show();
+                    if (this._notifUnread && compactWidth >= 118) this._compactNotifDot.show();
+                } else {
+                    this._compactRow.x_align = Clutter.ActorAlign.CENTER;
+                    if (this._notifUnread) this._compactNotifDot.show();
+                }
             } else {
                 this._compactRow.x_align = Clutter.ActorAlign.CENTER;
-                if (this._notifUnread) this._compactNotifDot.show();
+                if (this._notifUnread && idleMode !== 'minimal') this._compactNotifDot.show();
             }
         }
 
@@ -2541,16 +2591,19 @@ export default class IlotExtension extends Extension {
         if (this._leftEar) this._leftEar.visible = showEars;
         if (this._rightEar) this._rightEar.visible = showEars;
         const radius = this._getInt('card-radius', 40);
-        const bottom = this._expanded ? Math.min(radius, 32) : 14;
         const compactH = this._getCompactHeight();
+        const bottom = this._expanded ? Math.min(radius, 32) : Math.min(18, Math.round(compactH / 2));
+        const innerH = this._getCompactInnerHeight();
+        const vPad = Math.max(0, Math.floor((compactH - innerH) / 2));
         this._capsule.set_style(native
             ? (this._expanded
                 ? `border-radius: 0 0 ${bottom}px ${bottom}px; border: none;`
-                : `border-radius: 0 0 ${bottom}px ${bottom}px; border: none; padding-top: 0; padding-bottom: 0; min-height: 0; height: ${compactH}px;`)
-            : this._expanded ? `border-radius: ${radius}px;` : `min-height: 0; padding-top: 0; padding-bottom: 0; height: ${compactH}px;`);
+                : `border-radius: 0 0 ${bottom}px ${bottom}px; border: none; padding-top: ${vPad}px; padding-bottom: ${vPad}px; min-height: 0; height: ${compactH}px;`)
+            : this._expanded ? `border-radius: ${radius}px;` : `min-height: 0; padding-top: ${vPad}px; padding-bottom: ${vPad}px; height: ${compactH}px;`);
         this._syncPanel();
         this._syncVisibility();
         this._syncBubble();
+        this._syncCompactContent();
         const { capsuleWidth, x, y } = this._getTargetGeometry(this._expanded);
         this._capsule.remove_all_transitions();
         this._root.remove_all_transitions();
@@ -2943,21 +2996,22 @@ export default class IlotExtension extends Extension {
                 }
                 if (this._dayProgressStrip?.visible)
                     this._dayProgressStrip.queue_repaint();
-                if (['ambient', 'wave', 'stereo'].includes(idleMode)) {
-                    const targetBars = idleMode === 'ambient' ? this._idleWaveBars : this._idleCenterWaveBars;
-                    if (targetBars) {
-                        for (let i = 0; i < targetBars.length; i++) {
-                            const wave = 0.5 + 0.5 * Math.sin(this._idlePhase + i * 0.72);
-                            const h = Math.round(4 + wave * 10);
-                            targetBars[i].ease({
-                                height: h,
-                                opacity: Math.round(135 + wave * 115),
-                                duration: 260,
-                                mode: Clutter.AnimationMode.EASE_IN_OUT_SINE,
-                            });
-                        }
+                const maxIdleBarH = Math.max(6, Math.min(16, this._getCompactInnerHeight() - 8));
+                const animateIdleBars = bars => {
+                    if (!bars) return;
+                    for (let i = 0; i < bars.length; i++) {
+                        const wave = 0.5 + 0.5 * Math.sin(this._idlePhase + i * 0.72);
+                        const h = Math.round(3 + wave * Math.max(4, maxIdleBarH - 3));
+                        bars[i].ease({
+                            height: h,
+                            opacity: Math.round(135 + wave * 115),
+                            duration: 260,
+                            mode: Clutter.AnimationMode.EASE_IN_OUT_SINE,
+                        });
                     }
-                }
+                };
+                if (this._idleWaveBox?.visible) animateIdleBars(this._idleWaveBars);
+                if (this._idleCenterWaveBox?.visible) animateIdleBars(this._idleCenterWaveBars);
             }
 
             return GLib.SOURCE_CONTINUE;

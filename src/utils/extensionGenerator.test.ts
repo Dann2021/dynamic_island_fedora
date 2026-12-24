@@ -34,7 +34,9 @@ function loadAssetsFromDisk(): ExtensionAssetBundle {
 
 test('DEFAULT_CONFIG enforces pure compact media and valid bounds', () => {
   assert.equal(DEFAULT_CONFIG.compactShowTitle, false);
-  assert.ok(DEFAULT_CONFIG.compactWidth >= 130);
+  assert.ok(DEFAULT_CONFIG.compactWidth >= 50);
+  assert.equal(DEFAULT_CONFIG.compactInnerHeight, 26);
+  assert.equal(DEFAULT_CONFIG.idleLayout, 'edges');
   assert.equal(DEFAULT_CONFIG.idleContent, 'cat');
   assert.equal(DEFAULT_CONFIG.enableWeather, false);
   assert.equal(DEFAULT_CONFIG.enableSystemIdle, false);
@@ -48,7 +50,9 @@ test('DEFAULT_CONFIG enforces pure compact media and valid bounds', () => {
 
 test('sanitizeConfig clamps invalid dimensions and supports cute idle modes', () => {
   const cleaned = sanitizeConfig({
-    compactWidth: 50,
+    compactWidth: 30,
+    compactInnerHeight: 10,
+    idleLayout: 'center',
     waveCount: 40,
     idleContent: 'tux',
     barColor: 'invalid-color',
@@ -56,7 +60,9 @@ test('sanitizeConfig clamps invalid dimensions and supports cute idle modes', ()
     batteryChargeLimitPct: 120,
     batteryDischargeLowPct: 2,
   });
-  assert.equal(cleaned.compactWidth, 130);
+  assert.equal(cleaned.compactWidth, 50);
+  assert.equal(cleaned.compactInnerHeight, 16);
+  assert.equal(cleaned.idleLayout, 'center');
   assert.equal(cleaned.waveCount, 9);
   assert.equal(cleaned.idleContent, 'tux');
   assert.equal(cleaned.barColor, '#000000');
@@ -201,7 +207,20 @@ test('bugfix regressions: clock hiding, pure media, GJS safety, prefs, and insta
   // install script & command
   const installSh = generateInstallScript();
   assert.ok(installSh.includes("tr -dc '0-9'"));
+  assert.ok(installSh.includes('-lt 50'));
   assert.ok(installSh.includes('v15'));
   assert.ok(getFedoraInstallCommand().includes('-v15.zip'));
+
+  // Width 50px, inner height, idle layout edges, and ambient waves never hidden by unread notif
+  const xml = files.find((f) => f.filename.endsWith('.gschema.xml'))!.content;
+  assert.ok(xml.includes('<range min="50" max="280"/>'));
+  assert.ok(xml.includes('name="compact-inner-height"'));
+  assert.ok(xml.includes('name="idle-layout"'));
+  assert.ok(prefs.includes('compact-inner-height'));
+  assert.ok(prefs.includes('idle-layout'));
+  assert.ok(ext.includes('_getCompactInnerHeight'));
+  assert.ok(ext.includes('this._compactTrigger.x_align = Clutter.ActorAlign.FILL;'));
+  assert.ok(!ext.includes('if (this._notifUnread) this._compactNotifDot.show();\n                    else this._idleWaveBox.show();'));
+  assert.ok(ext.includes('if (this._idleWaveBox?.visible) animateIdleBars(this._idleWaveBars);'));
 });
 

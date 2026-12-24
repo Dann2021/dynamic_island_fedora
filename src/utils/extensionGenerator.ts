@@ -89,7 +89,7 @@ export function generateStylesheetCss(rawConfig: IslandConfig): string {
 }
 
 .ilot-capsule-narrow {
-  padding: 0 6px;
+  padding: 0 5px;
 }
 
 .ilot-capsule-expanded {
@@ -636,12 +636,12 @@ export function generateGSchemaXml(rawConfig: IslandConfig): string {
     </key>
     <key name="compact-width" type="i">
       <default>${config.compactWidth}</default>
-      <range min="130" max="280"/>
-      <summary>Largeur compacte en pixels (130 à 280)</summary>
+      <range min="50" max="280"/>
+      <summary>Largeur compacte en pixels (50 à 280)</summary>
     </key>
     <key name="compact-height" type="i">
       <default>${config.compactHeight}</default>
-      <range min="26" max="44"/>
+      <range min="24" max="44"/>
       <summary>Hauteur compacte en pixels</summary>
     </key>
     <key name="expanded-width" type="i">
@@ -808,6 +808,7 @@ const ACCENT_RGB = [${accR}, ${accG}, ${accB}];
 const DEFAULT_WIDTH = ${config.compactWidth};
 const DEFAULT_EXPANDED_WIDTH = ${config.expandedWidth};
 const DEFAULT_HEIGHT = ${config.compactHeight};
+const DEFAULT_INNER_HEIGHT = ${config.compactInnerHeight};
 const DEFAULT_HORIZONTAL_OFFSET = ${config.horizontalOffset};
 const DEFAULT_DURATION_MS = ${config.animationDurationMs};
 const DEFAULT_HOVER_DELAY_MS = ${config.hoverDelayMs};
@@ -817,6 +818,7 @@ const DEFAULT_EXPAND_ON_HOVER = ${config.expandOnHover};
 const DEFAULT_HIDE_CLOCK = ${config.hideClockOnBar};
 const DEFAULT_HIDE_FULLSCREEN = ${config.hideOnFullscreen};
 const DEFAULT_IDLE_CONTENT = '${config.idleContent}';
+const DEFAULT_IDLE_LAYOUT = '${config.idleLayout}';
 const DEFAULT_CLOCK_FORMAT = '${config.clockFormat}';
 const DEFAULT_SHOW_SECONDS = ${config.showSeconds};
 const DEFAULT_COMPACT_SHOW_TITLE = ${config.compactShowTitle};
@@ -4178,8 +4180,8 @@ glib-compile-schemas "\${TARGET_DIR}/schemas"
 if command -v gsettings >/dev/null 2>&1; then
   gsettings --schemadir "\${TARGET_DIR}/schemas" set ${EXTENSION_SCHEMA_ID} hide-default-clock ${hideClock} || true
   CURR_W="$(gsettings --schemadir "\${TARGET_DIR}/schemas" get ${EXTENSION_SCHEMA_ID} compact-width 2>/dev/null | tr -dc '0-9' || true)"
-  if [ -n "\${CURR_W}" ] && [ "\${CURR_W}" -lt 130 ] 2>/dev/null; then
-    gsettings --schemadir "\${TARGET_DIR}/schemas" set ${EXTENSION_SCHEMA_ID} compact-width 130 || true
+  if [ -n "\${CURR_W}" ] && [ "\${CURR_W}" -lt 50 ] 2>/dev/null; then
+    gsettings --schemadir "\${TARGET_DIR}/schemas" set ${EXTENSION_SCHEMA_ID} compact-width 50 || true
   fi
 fi
 

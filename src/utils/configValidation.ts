@@ -11,6 +11,7 @@ import type {
   GnomeVersion,
   IconSetId,
   IdleContentMode,
+  IdleLayoutMode,
   IslandConfig,
   KaomojiId,
   LeftClickActionId,
@@ -30,6 +31,7 @@ export const DEFAULT_CONFIG: IslandConfig = {
   barColor: '#000000',
   compactWidth: 152,
   compactHeight: 30,
+  compactInnerHeight: 26,
   expandedWidth: 400,
   cornerRadius: 18,
   cardRadius: 40,
@@ -78,6 +80,7 @@ export const DEFAULT_CONFIG: IslandConfig = {
   swipeTracks: true,
   scrollAction: 'volume',
   idleContent: 'cat',
+  idleLayout: 'edges',
   kaomojiChoice: 'smile',
   reactiveCompanions: true,
   dayProgressBar: false,
@@ -562,6 +565,7 @@ export function sanitizeConfig(raw: Partial<IslandConfig>): IslandConfig {
   const idleContent: IdleContentMode = VALID_IDLE.has(raw.idleContent ?? '')
     ? (raw.idleContent as IdleContentMode)
     : DEFAULT_CONFIG.idleContent;
+  const idleLayout: IdleLayoutMode = raw.idleLayout === 'center' ? 'center' : 'edges';
   const activeProfile: ExtensionPresetId = VALID_PROFILES.has(raw.activeProfile ?? '')
     ? (raw.activeProfile as ExtensionPresetId)
     : 'apple';
@@ -592,8 +596,9 @@ export function sanitizeConfig(raw: Partial<IslandConfig>): IslandConfig {
     mode,
     nativeMode: Boolean(raw.nativeMode ?? DEFAULT_CONFIG.nativeMode),
     barColor: sanitizeBarColor(raw.barColor),
-    compactWidth: clamp(raw.compactWidth ?? DEFAULT_CONFIG.compactWidth, 130, 280),
+    compactWidth: clamp(raw.compactWidth ?? DEFAULT_CONFIG.compactWidth, 50, 280),
     compactHeight: clamp(raw.compactHeight ?? DEFAULT_CONFIG.compactHeight, 24, 44),
+    compactInnerHeight: clamp(raw.compactInnerHeight ?? DEFAULT_CONFIG.compactInnerHeight, 16, 40),
     expandedWidth: clamp(raw.expandedWidth ?? DEFAULT_CONFIG.expandedWidth, 360, 480),
     cornerRadius: clamp(raw.cornerRadius ?? DEFAULT_CONFIG.cornerRadius, 10, 28),
     cardRadius: clamp(raw.cardRadius ?? DEFAULT_CONFIG.cardRadius, 16, 44),
@@ -641,6 +646,7 @@ export function sanitizeConfig(raw: Partial<IslandConfig>): IslandConfig {
     swipeTracks: Boolean(raw.swipeTracks ?? DEFAULT_CONFIG.swipeTracks),
     scrollAction,
     idleContent,
+    idleLayout,
     kaomojiChoice,
     reactiveCompanions: Boolean(raw.reactiveCompanions ?? DEFAULT_CONFIG.reactiveCompanions),
     dayProgressBar: Boolean(raw.dayProgressBar ?? DEFAULT_CONFIG.dayProgressBar),
@@ -733,6 +739,7 @@ export function getSectionResetPatch(section: ConfigSectionId): Partial<IslandCo
         barColor: DEFAULT_CONFIG.barColor,
         compactWidth: DEFAULT_CONFIG.compactWidth,
         compactHeight: DEFAULT_CONFIG.compactHeight,
+        compactInnerHeight: DEFAULT_CONFIG.compactInnerHeight,
         expandedWidth: DEFAULT_CONFIG.expandedWidth,
         cornerRadius: DEFAULT_CONFIG.cornerRadius,
         cardRadius: DEFAULT_CONFIG.cardRadius,
@@ -764,6 +771,7 @@ export function getSectionResetPatch(section: ConfigSectionId): Partial<IslandCo
     case 'idle':
       return {
         idleContent: DEFAULT_CONFIG.idleContent,
+        idleLayout: DEFAULT_CONFIG.idleLayout,
         kaomojiChoice: DEFAULT_CONFIG.kaomojiChoice,
         reactiveCompanions: DEFAULT_CONFIG.reactiveCompanions,
         dayProgressBar: DEFAULT_CONFIG.dayProgressBar,

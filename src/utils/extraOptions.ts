@@ -40,6 +40,7 @@ export const BAR_COLOR_CHOICES: [string, string][] = [
 
 export const EXTRA_OPTIONS: ExtraOption[] = [
   o('Intégration', 'native-mode', 'Mode intégré (îlot fondu dans la barre)', true, { configKey: 'nativeMode' }),
+  o('Intégration', 'compact-inner-height', 'Hauteur intérieure de la pilule ou encoche (px)', 26, { min: 16, max: 40, configKey: 'compactInnerHeight' }),
   o('Intégration', 'bar-color', 'Couleur de la barre en mode intégré', '#000000', {
     choices: BAR_COLOR_CHOICES,
     configKey: 'barColor',
@@ -63,6 +64,10 @@ export const EXTRA_OPTIONS: ExtraOption[] = [
     configKey: 'waveSpeed',
   }),
 
+  o('Repos', 'idle-layout', 'Disposition au repos', 'edges', {
+    choices: [['edges', 'Extrémités'], ['center', 'Centré']],
+    configKey: 'idleLayout',
+  }),
   o('Repos', 'kaomoji-choice', 'Humeur kawaii', 'smile', { configKey: 'kaomojiChoice' }),
   o('Repos', 'reactive-companions', 'Compagnons réactifs (nuit, soleil, survol, casque)', true, { configKey: 'reactiveCompanions' }),
   o('Repos', 'day-progress-bar', 'Barre discrète de progression de la journée (2 px)', false, { configKey: 'dayProgressBar' }),

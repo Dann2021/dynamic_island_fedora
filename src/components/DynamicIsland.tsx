@@ -196,6 +196,9 @@ export function DynamicIsland({
 
   const isNotch = config.mode === 'notch' || config.nativeMode;
   const compactH = config.nativeMode ? 32 : config.compactHeight;
+  const innerH = Math.max(16, Math.min(compactH, config.compactInnerHeight));
+  const innerVPad = Math.max(0, Math.floor((compactH - innerH) / 2));
+  const compactPadX = config.compactWidth < 84 ? 6 : 10;
   const topPx = isLockView && config.nativeMode
     ? 2
     : config.nativeMode
@@ -289,7 +292,7 @@ export function DynamicIsland({
   };
 
   const renderWaves = (compact: boolean) => {
-    const maxH = compact ? Math.min(15, Math.max(9, compactH - 14)) : config.waveHeight;
+    const maxH = compact ? Math.min(15, Math.max(8, innerH - 8)) : config.waveHeight;
     return (
       <div
         className="flex shrink-0 items-center"
@@ -669,23 +672,30 @@ export function DynamicIsland({
     }
 
     if (mode === 'ambient') {
+      const waveMaxH = Math.max(8, Math.min(16, innerH - 6));
       return (
-        <div className="flex w-full items-center justify-between px-2.5">
-          <span className="relative flex h-3.5 w-3.5 items-center justify-center rounded-full bg-[#11151E] ring-1 ring-white/15">
+        <div className={`flex w-full items-center ${config.compactWidth >= 68 ? 'justify-between' : 'justify-center'}`}>
+          <span className="relative flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full bg-[#11151E] ring-1 ring-white/15">
             <span
               className="ilot-anim-pulse h-1.5 w-1.5 rounded-full"
               style={{ backgroundColor: config.accentColor }}
             />
           </span>
-          <div className="flex items-center gap-[3px]">
-            {[0.4, 0.85, 0.6, 0.95, 0.45].map((h, i) => (
-              <span
-                key={i}
-                className="ilot-anim-idle-bar w-[2px] rounded-full bg-white/70"
-                style={{ height: `${Math.round(4 + h * 8)}px`, animationDelay: `${i * 180}ms` }}
-              />
-            ))}
-          </div>
+          {config.compactWidth >= 68 && (
+            <div className="flex shrink-0 items-center gap-[2.5px]" style={{ height: `${waveMaxH}px` }}>
+              {[0.4, 0.85, 0.6, 0.95, 0.45].map((h, i) => (
+                <span
+                  key={i}
+                  className="ilot-anim-idle-bar w-[2px] rounded-full"
+                  style={{
+                    height: `${Math.max(3, Math.round(3 + h * Math.max(4, waveMaxH - 3)))}px`,
+                    backgroundColor: i % 2 === 0 ? 'rgba(199, 193, 248, 0.85)' : config.accentColor,
+                    animationDelay: `${i * 180}ms`,
+                  }}
+                />
+              ))}
+            </div>
+          )}
         </div>
       );
     }
@@ -920,11 +930,17 @@ export function DynamicIsland({
         {/* ── Mode compact ── */}
         {!isLockView && !showExpanded && (
           <div
-            className="flex w-full items-center px-2.5"
-            style={{ height: `${compactH}px` }}
+            className="flex w-full items-center"
+            style={{
+              height: `${compactH}px`,
+              paddingLeft: `${compactPadX}px`,
+              paddingRight: `${compactPadX}px`,
+              paddingTop: `${innerVPad}px`,
+              paddingBottom: `${innerVPad}px`,
+            }}
           >
             {activeState === 'osd' ? (
-              <div className="flex w-full items-center gap-2.5 px-1">
+              <div className="flex w-full items-center gap-2.5" style={{ height: `${innerH}px` }}>
                 {osdKind === 'volume' ? (
                   <Volume2 className="h-3.5 w-3.5 shrink-0 text-white/90" />
                 ) : (
@@ -942,7 +958,7 @@ export function DynamicIsland({
               </div>
             ) : activeState === 'notification' ? (
               activeAlert ? (
-                <div className="flex w-full items-center gap-2 overflow-hidden px-0.5">
+                <div className="flex w-full items-center gap-2 overflow-hidden" style={{ height: `${innerH}px` }}>
                   <AlertGlyph kind={activeAlert.kind} />
                   <span className="truncate text-[11.5px] font-semibold text-white">
                     {activeAlert.title}
@@ -952,13 +968,13 @@ export function DynamicIsland({
                   </span>
                 </div>
               ) : (
-                <div className="flex w-full items-center justify-center gap-1.5 text-[11.5px] text-white/65">
+                <div className="flex w-full items-center justify-center gap-1.5 text-[11.5px] text-white/65" style={{ height: `${innerH}px` }}>
                   <Bell className="h-3.5 w-3.5 text-white/50" />
                   <span>{alertHistory.length > 0 ? `${alertHistory.length} alerte(s)` : 'Aucune alerte'}</span>
                 </div>
               )
             ) : activeState === 'timer' && timerRunning ? (
-              <div className="flex w-full items-center justify-center gap-2">
+              <div className="flex w-full items-center justify-center gap-2" style={{ height: `${innerH}px` }}>
                 <span className="h-2 w-2 rounded-full bg-[#FF9F0A]" />
                 <span className="text-[12px] font-semibold tabular-nums text-[#FF9F0A]">
                   {formatSeconds(timerRemainingSec)}
@@ -966,28 +982,83 @@ export function DynamicIsland({
               </div>
             ) : activeState === 'media' && config.modules.media ? (
               /* RÈGLE ABSOLUE MUSIQUE (compact) : pochette gauche, ondes droite, rien d'autre */
-              <div className="flex w-full items-center justify-between gap-2">
-                <img
-                  src={albumCover}
-                  alt={track.album}
-                  className="shrink-0 rounded-[5px] object-cover"
-                  style={{
-                    width: `${Math.max(16, Math.min(22, compactH - 10))}px`,
-                    height: `${Math.max(16, Math.min(22, compactH - 10))}px`,
-                  }}
-                />
-                {config.compactShowTitle && (
-                  <span className="truncate text-[11px] font-medium text-white/90">
-                    {track.title}
-                  </span>
-                )}
-                {config.mediaIndicator === 'equalizer' && renderWaves(true)}
-              </div>
-            ) : (
-              <div className="flex w-full items-center justify-center">
-                {renderIdle()}
-              </div>
-            )}
+              config.compactWidth >= 76 ? (
+                <div className="flex w-full items-center justify-between gap-2" style={{ height: `${innerH}px` }}>
+                  <img
+                    src={albumCover}
+                    alt={track.album}
+                    className="shrink-0 rounded-[5px] object-cover"
+                    style={{
+                      width: `${Math.max(12, Math.min(22, innerH - 6))}px`,
+                      height: `${Math.max(12, Math.min(22, innerH - 6))}px`,
+                    }}
+                  />
+                  {config.compactShowTitle && config.compactWidth >= 108 && (
+                    <span className="truncate text-[11px] font-medium text-white/90">
+                      {track.title}
+                    </span>
+                  )}
+                  {config.mediaIndicator === 'equalizer' && renderWaves(true)}
+                </div>
+              ) : (
+                <div className="flex w-full items-center justify-center" style={{ height: `${innerH}px` }}>
+                  {config.mediaIndicator === 'equalizer' ? (
+                    renderWaves(true)
+                  ) : (
+                    <img
+                      src={albumCover}
+                      alt={track.album}
+                      className="shrink-0 rounded-[5px] object-cover"
+                      style={{
+                        width: `${Math.max(12, Math.min(20, innerH - 6))}px`,
+                        height: `${Math.max(12, Math.min(20, innerH - 6))}px`,
+                      }}
+                    />
+                  )}
+                </div>
+              )
+            ) : (() => {
+              const mode = config.idleContent;
+              const isTextInfo = ['date', 'battery', 'kaomoji', 'custom-text', 'countdown', 'cpu', 'memory', 'sites', 'weather'].includes(mode);
+              const isClock = mode === 'clock';
+              const showRightEdgeWaves =
+                config.idleLayout === 'edges' &&
+                mode !== 'ambient' &&
+                mode !== 'minimal' &&
+                mode !== 'wave' &&
+                mode !== 'stereo' &&
+                ((isTextInfo && config.compactWidth >= 112) ||
+                  (isClock && config.compactWidth >= 100) ||
+                  (!isTextInfo && !isClock && config.compactWidth >= 82));
+              const waveMaxH = Math.max(8, Math.min(16, innerH - 6));
+              return (
+                <div
+                  className={`flex w-full items-center overflow-hidden ${
+                    mode === 'ambient' || showRightEdgeWaves ? 'justify-between' : 'justify-center'
+                  }`}
+                  style={{ height: `${innerH}px` }}
+                >
+                  <div className={`flex min-w-0 items-center ${mode === 'ambient' ? 'w-full' : ''}`}>
+                    {renderIdle()}
+                  </div>
+                  {showRightEdgeWaves && (
+                    <div className="flex shrink-0 items-center gap-[2.5px]" style={{ height: `${waveMaxH}px` }} aria-hidden="true">
+                      {[0.4, 0.85, 0.6, 0.95, 0.45].map((h, i) => (
+                        <span
+                          key={i}
+                          className="ilot-anim-idle-bar w-[2px] rounded-full"
+                          style={{
+                            height: `${Math.max(3, Math.round(3 + h * Math.max(4, waveMaxH - 3)))}px`,
+                            backgroundColor: i % 2 === 0 ? 'rgba(199, 193, 248, 0.85)' : config.accentColor,
+                            animationDelay: `${i * 180}ms`,
+                          }}
+                        />
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
             {config.dayProgressBar && activeState === 'idle' && (
               <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] bg-white/10">
                 <div

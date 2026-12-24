@@ -73,6 +73,8 @@ export type MediaIndicatorMode = 'equalizer' | 'art-only' | 'minimal';
 
 export type DefaultTabId = 'media' | 'timer';
 
+export type IdleLayoutMode = 'edges' | 'center';
+
 export type ConfigSectionId =
   | 'geometry'
   | 'appearance'
@@ -109,6 +111,7 @@ export interface IslandConfig {
   barColor: string;
   compactWidth: number;
   compactHeight: number;
+  compactInnerHeight: number;
   expandedWidth: number;
   cornerRadius: number;
   cardRadius: number;
@@ -157,6 +160,7 @@ export interface IslandConfig {
   swipeTracks: boolean;
   scrollAction: ScrollActionId;
   idleContent: IdleContentMode;
+  idleLayout: IdleLayoutMode;
   kaomojiChoice: KaomojiId;
   reactiveCompanions: boolean;
   dayProgressBar: boolean;

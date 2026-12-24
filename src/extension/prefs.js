@@ -51,12 +51,13 @@ export default class IlotPreferences extends ExtensionPreferences {
 
         const geometryGroup = new Adw.PreferencesGroup({
             title: 'Géométrie de l’îlot',
-            description: 'Largeur compacte à partir de 130 px, arrondis concentriques et position.',
+            description: 'Largeur compacte à partir de 50 px, hauteur intérieure, arrondis et position.',
         });
         appearancePage.add(geometryGroup);
 
-        bindSpin(geometryGroup, 'compact-width', 'Largeur compacte (px)', 130, 280, 2);
+        bindSpin(geometryGroup, 'compact-width', 'Largeur compacte (px)', 50, 280, 2);
         bindSpin(geometryGroup, 'compact-height', 'Hauteur compacte (px)', 24, 44, 1);
+        bindSpin(geometryGroup, 'compact-inner-height', 'Hauteur intérieure (px)', 16, 40, 1);
         bindSpin(geometryGroup, 'expanded-width', 'Largeur déployée (px)', 360, 480, 4);
         bindSpin(geometryGroup, 'card-radius', 'Arrondi de la carte ouverte (px)', 16, 44, 1);
         bindSpin(geometryGroup, 'ear-size', 'Courbure des oreilles (px)', 0, 18, 1);
@@ -150,6 +151,10 @@ export default class IlotPreferences extends ExtensionPreferences {
             ['minimal', 'Noir pur'],
         ], 'Affiché lorsqu’aucune activité n’est en cours.');
 
+        bindCombo(idleGroup, 'idle-layout', 'Disposition au repos', [
+            ['edges', 'Extrémités (gauche & droite)'],
+            ['center', 'Centré'],
+        ], 'Place les éléments et les ondes aux bords gauche et droit de la pilule ou de l’encoche.');
         bindToggle(idleGroup, 'reactive-companions', 'Compagnons réactifs', 'Nuit (zZ), soleil (lunettes), survol (clin d’œil) et casque audio.');
         bindToggle(idleGroup, 'day-progress-bar', 'Barre discrète de la journée', 'Ligne fine de 2 px en bas de l’îlot au repos.');
 

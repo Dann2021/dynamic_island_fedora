@@ -21,7 +21,7 @@ export interface ExtensionAssetBundle {
 
 // Réglages qui possèdent déjà une ligne dédiée dans les pages principales de prefs.js
 const HAS_PRIMARY_ROW =
-  /^(native-mode|top-distance|card-radius|wave-color|wave-speed|reduce-motion|monitor-index|hide-fullscreen|hide-sharing|lock-screen-pill|swipe-tracks|enable-dual-activity|custom-idle-text|style-preset|reactive-companions|day-progress-bar|smart-battery-alert|battery-charge-limit|battery-discharge-low)$/;
+  /^(native-mode|compact-inner-height|idle-layout|top-distance|card-radius|wave-color|wave-speed|reduce-motion|monitor-index|hide-fullscreen|hide-sharing|lock-screen-pill|swipe-tracks|enable-dual-activity|custom-idle-text|style-preset|reactive-companions|day-progress-bar|smart-battery-alert|battery-charge-limit|battery-discharge-low)$/;
 
 const EXTRA_COPY_SNIPPET = `mkdir -p "\${TARGET_DIR}/icons"
 cp -r "\${SCRIPT_DIR}/icons/." "\${TARGET_DIR}/icons/"

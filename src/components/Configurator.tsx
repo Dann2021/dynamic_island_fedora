@@ -512,7 +512,35 @@ export function Configurator({
             </div>
           )}
 
-          <div className="space-y-1.5 border-t border-white/[0.06] pt-2.5">
+          <div className="space-y-2 border-t border-white/[0.06] pt-2.5">
+            <div className="space-y-1">
+              <div className="text-[11.5px] text-white/55">Disposition au repos</div>
+              <div className="grid grid-cols-2 gap-1 text-[11.5px]">
+                {(
+                  [
+                    ['edges', 'Extrémités'],
+                    ['center', 'Centré'],
+                  ] as const
+                ).map(([id, label]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => {
+                      onChange({ idleLayout: id });
+                      onPreviewState('idle', false);
+                    }}
+                    className={`rounded-lg py-1.5 font-medium transition ${
+                      config.idleLayout === id
+                        ? 'bg-white text-[#08090C]'
+                        : 'bg-white/[0.06] text-white/70 hover:text-white'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
             <Toggle
               label="Compagnons réactifs"
               hint="Nuit (zZ), soleil (lunettes), survol (clin d’œil) et casque si musique."
@@ -605,8 +633,9 @@ export function Configurator({
             ))}
           </div>
 
-          <Slider label="Largeur compacte" value={config.compactWidth} min={130} max={280} step={2} unit=" px" onChange={(v) => onChange({ compactWidth: v })} />
+          <Slider label="Largeur compacte" value={config.compactWidth} min={50} max={280} step={2} unit=" px" onChange={(v) => onChange({ compactWidth: v })} />
           <Slider label="Hauteur compacte" value={config.compactHeight} min={24} max={44} unit=" px" onChange={(v) => onChange({ compactHeight: v })} />
+          <Slider label="Hauteur intérieure" value={config.compactInnerHeight} min={16} max={40} unit=" px" onChange={(v) => onChange({ compactInnerHeight: v })} />
           <Slider label="Largeur ouverte" value={config.expandedWidth} min={360} max={480} step={4} unit=" px" onChange={(v) => onChange({ expandedWidth: v })} />
 
           {mode === 'advanced' && (
